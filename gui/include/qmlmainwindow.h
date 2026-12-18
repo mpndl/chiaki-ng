@@ -5,6 +5,7 @@
 
 #include <QMutex>
 #include <QAtomicInteger>
+#include <QRectF>
 #include <QWindow>
 #include <QQuickWindow>
 #include <QLoggingCategory>
@@ -67,6 +68,10 @@ class QmlMainWindow : public QWindow
     Q_PROPERTY(int runtimeRendererBackend READ runtimeRendererBackend CONSTANT)
     Q_PROPERTY(double queueDepthAverage READ queueDepthAverage NOTIFY queueDepthAverageChanged)
     Q_PROPERTY(double pendingFrameAge READ pendingFrameAge NOTIFY pendingFrameAgeChanged)
+    Q_PROPERTY(bool splitCropEnabled READ splitCropEnabled WRITE setSplitCropEnabled NOTIFY splitCropEnabledChanged)
+    Q_PROPERTY(QRectF splitCropRect READ splitCropRect WRITE setSplitCropRect NOTIFY splitCropRectChanged)
+    Q_PROPERTY(bool splitCropFill READ splitCropFill WRITE setSplitCropFill NOTIFY splitCropFillChanged)
+    Q_PROPERTY(bool splitPickerOpen READ splitPickerOpen WRITE setSplitPickerOpen NOTIFY splitPickerOpenChanged)
 
 public:
     enum class UpdateRequestReason {
@@ -125,6 +130,16 @@ public:
     float zoomFactor() const;
     void setZoomFactor(float factor);
 
+    bool splitCropEnabled() const;
+    void setSplitCropEnabled(bool enabled);
+    QRectF splitCropRect() const;
+    void setSplitCropRect(const QRectF &rect);
+    bool splitCropFill() const;
+    void setSplitCropFill(bool fill);
+    bool splitPickerOpen() const;
+    void setSplitPickerOpen(bool open);
+    Q_INVOKABLE void applySplitCropRegion(qreal x, qreal y, qreal width, qreal height, bool fill);
+
     double queueDepthAverage() const;
     double pendingFrameAge() const;
     QString describePlaceboDiscardReason(qint64 now_us) const;
@@ -182,6 +197,10 @@ signals:
     void pendingFrameAgeChanged();
     void loadingTransitionCompleteChanged();
     void statsOverlayActiveChanged();
+    void splitCropEnabledChanged();
+    void splitCropRectChanged();
+    void splitCropFillChanged();
+    void splitPickerOpenChanged();
 
 private:
     friend class BufferedPlaybackPacerThread;
@@ -323,6 +342,14 @@ private:
     float zoom_factor = 0;
     VideoPreset video_preset = VideoPreset::HighQuality;
     Settings *settings = {};
+
+    // Native split-screen region crop state. Guarded because the GUI thread
+    // edits it while the render thread snapshots it for each frame.
+    mutable QMutex split_crop_mutex;
+    bool split_crop_enabled = false;   // always starts false for clean menus
+    QRectF split_crop_rect = QRectF(0.25, 0.50, 0.50, 0.50); // bottom 16:9 center
+    bool split_crop_fill = false;      // false = fit/keep aspect, true = fill/stretch
+    bool split_picker_open = false;    // picker shows full uncropped frame
 
     QmlBackend *backend = {};
     StreamSession *session = {};

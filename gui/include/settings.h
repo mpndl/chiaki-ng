@@ -11,6 +11,7 @@
 #include <QList>
 #include <QMap>
 #include <QRect>
+#include <QRectF>
 
 enum class ControllerButtonExt
 {
@@ -386,6 +387,12 @@ class Settings : public QObject
 
 		float GetZoomFactor() const;
 		void SetZoomFactor(float factor);
+
+		// Native split-screen region crop (normalized 0..1 coordinates)
+		QRectF GetSplitCropRect() const;
+		void SetSplitCropRect(const QRectF &rect);
+		bool GetSplitCropFill() const { return settings.value("settings/split_crop_fill", false).toBool(); }
+		void SetSplitCropFill(bool fill) { settings.setValue("settings/split_crop_fill", fill); }
 
 		float GetPacketLossReportedMax() const;
 		void SetPacketLossReportedMax(float reported_max);

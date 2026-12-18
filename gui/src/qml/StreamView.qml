@@ -17,7 +17,7 @@ Item {
     property list<Item> restoreFocusItems
     readonly property bool useSeparateMenuWindow: Chiaki.window.runtimeRendererBackend === 1
     readonly property int streamMenuHeight: 200
-    readonly property bool streamStatsVisible: Chiaki.settings.showStreamStats && Chiaki.session && !(menuController.open || menuController.closing) && !sessionLoading && !sessionError && !(Chiaki.settings.audioVideoDisabled & 0x02)
+    readonly property bool streamStatsVisible: Chiaki.settings.showStreamStats && Chiaki.session && !(menuController.open || menuController.closing) && !Chiaki.window.splitPickerOpen && !sessionLoading && !sessionError && !(Chiaki.settings.audioVideoDisabled & 0x02)
     property int separateMenuX: 0
     property int separateMenuY: 0
     property int separateMenuWidth: 0
@@ -29,6 +29,166 @@ Item {
     property int separateDialogY: 0
     property bool sessionStopDialogActive: false
     property bool sessionPinDialogActive: false
+
+    // Native split-screen region picker working state (applied to
+    // Chiaki.window only when Apply / Done is triggered).
+    property bool splitPickerGrabbed: false
+    property bool pickerDragging: false
+    property real pickerX: 0.25
+    property real pickerY: 0.50
+    property real pickerWidth: 0.50
+    property real pickerHeight: 0.50
+    property real pickerDragStartX: 0
+    property real pickerDragStartY: 0
+    property bool pickerFill: false
+    readonly property var splitPickerPresets: [
+        { label: qsTr("Top Half"), x: 0.0, y: 0.0, width: 1.0, height: 0.5 },
+        { label: qsTr("Bottom Half"), x: 0.0, y: 0.5, width: 1.0, height: 0.5 },
+        { label: qsTr("Top 16:9 Center"), x: 0.25, y: 0.0, width: 0.5, height: 0.5 },
+        { label: qsTr("Bottom 16:9 Center"), x: 0.25, y: 0.5, width: 0.5, height: 0.5 },
+        { label: qsTr("Left Half"), x: 0.0, y: 0.0, width: 0.5, height: 1.0 },
+        { label: qsTr("Right Half"), x: 0.5, y: 0.0, width: 0.5, height: 1.0 },
+        { label: qsTr("Top-Left"), x: 0.0, y: 0.0, width: 0.5, height: 0.5 },
+        { label: qsTr("Top-Right"), x: 0.5, y: 0.0, width: 0.5, height: 0.5 },
+        { label: qsTr("Bottom-Left"), x: 0.0, y: 0.5, width: 0.5, height: 0.5 },
+        { label: qsTr("Bottom-Right"), x: 0.5, y: 0.5, width: 0.5, height: 0.5 }
+    ]
+
+    function splitClampUnit(value) {
+        return Math.max(0.0, Math.min(1.0, value));
+    }
+
+    function normalizeSplitRect(x0, y0, x1, y1) {
+        const minSize = 0.05;
+        let ax = Math.min(x0, x1);
+        let ay = Math.min(y0, y1);
+        let bx = Math.max(x0, x1);
+        let by = Math.max(y0, y1);
+        ax = Math.max(0.0, Math.min(1.0 - minSize, ax));
+        ay = Math.max(0.0, Math.min(1.0 - minSize, ay));
+        bx = Math.max(0.0, Math.min(1.0, bx));
+        by = Math.max(0.0, Math.min(1.0, by));
+        if (bx - ax < minSize) {
+            bx = Math.min(1.0, ax + minSize);
+            ax = bx - minSize;
+        }
+        if (by - ay < minSize) {
+            by = Math.min(1.0, ay + minSize);
+            ay = by - minSize;
+        }
+        return { x: ax, y: ay, width: bx - ax, height: by - ay };
+    }
+
+    function setPickerRect(x, y, width, height) {
+        const r = normalizeSplitRect(x, y, x + width, y + height);
+        pickerX = r.x;
+        pickerY = r.y;
+        pickerWidth = r.width;
+        pickerHeight = r.height;
+    }
+
+    function applyPickerPreset(x, y, width, height) {
+        const r = normalizeSplitRect(x, y, x + width, y + height);
+        pickerX = r.x;
+        pickerY = r.y;
+        pickerWidth = r.width;
+        pickerHeight = r.height;
+        pickerDragging = false;
+    }
+
+    function beginPickerDrag(nx, ny) {
+        pickerDragging = true;
+        pickerDragStartX = splitClampUnit(nx);
+        pickerDragStartY = splitClampUnit(ny);
+        const r = normalizeSplitRect(pickerDragStartX, pickerDragStartY,
+                                     pickerDragStartX, pickerDragStartY);
+        pickerX = r.x;
+        pickerY = r.y;
+        pickerWidth = r.width;
+        pickerHeight = r.height;
+    }
+
+    function updatePickerDrag(nx, ny) {
+        if (!pickerDragging)
+            return;
+        const r = normalizeSplitRect(pickerDragStartX, pickerDragStartY,
+                                     splitClampUnit(nx), splitClampUnit(ny));
+        pickerX = r.x;
+        pickerY = r.y;
+        pickerWidth = r.width;
+        pickerHeight = r.height;
+    }
+
+    function endPickerDrag() {
+        pickerDragging = false;
+    }
+
+    function splitCropReadout(x, y, width, height) {
+        const pxW = Math.round(width * 1920);
+        const pxH = Math.round(height * 1080);
+        function gcd(a, b) {
+            a = Math.abs(a);
+            b = Math.abs(b);
+            while (b !== 0) {
+                const t = a % b;
+                a = b;
+                b = t;
+            }
+            return a || 1;
+        }
+        const g = gcd(pxW, pxH);
+        const aw = Math.round(pxW / g);
+        const ah = Math.round(pxH / g);
+        const aspect = (aw <= 64 && ah <= 64)
+            ? aw + ":" + ah
+            : (pxW / pxH).toFixed(2) + ":1";
+        return pxW + "x" + pxH + " (" + aspect + ")";
+    }
+
+    function openSplitPicker() {
+        Chiaki.window.splitPickerOpen = true;
+    }
+
+    function closeSplitPicker(apply) {
+        if (!Chiaki.window.splitPickerOpen)
+            return;
+        if (apply) {
+            const r = normalizeSplitRect(pickerX, pickerY,
+                                         pickerX + pickerWidth, pickerY + pickerHeight);
+            Chiaki.window.applySplitCropRegion(r.x, r.y, r.width, r.height, pickerFill);
+        }
+        Chiaki.window.splitPickerOpen = false;
+    }
+
+    function disableSplitCropAndClosePicker() {
+        Chiaki.window.splitCropEnabled = false;
+        Chiaki.window.splitPickerOpen = false;
+    }
+
+    function handleSplitPickerOpenChanged() {
+        if (Chiaki.window.splitPickerOpen) {
+            const r = Chiaki.window.splitCropRect;
+            const nr = normalizeSplitRect(r.x, r.y, r.x + r.width, r.y + r.height);
+            pickerX = nr.x;
+            pickerY = nr.y;
+            pickerWidth = nr.width;
+            pickerHeight = nr.height;
+            pickerFill = Chiaki.window.splitCropFill;
+            pickerDragging = false;
+            if (menuController.open || menuController.closing)
+                menuController.close();
+            if (!splitPickerGrabbed) {
+                splitPickerGrabbed = true;
+                view.grabInput(splitPickerOverlay);
+            }
+        } else if (splitPickerGrabbed) {
+            splitPickerGrabbed = false;
+            pickerDragging = false;
+            view.releaseInput();
+        }
+        view.updateOverlayInteractionActive();
+        Chiaki.window.requestOverlayUpdate();
+    }
 
     function grabInput(item) {
         Chiaki.window.grabInput();
@@ -70,6 +230,7 @@ Item {
         Chiaki.window.setOverlayInteractionActive(
             menuController.open ||
             menuController.closing ||
+            Chiaki.window.splitPickerOpen ||
             sessionStopDialogActive ||
             separateSessionStopWindow.visible ||
             sessionPinDialogActive ||
@@ -84,7 +245,11 @@ Item {
         errorTextLabel.text = "";
         sessionLoading = !(Chiaki.window.loadingTransitionComplete || (Chiaki.settings.audioVideoDisabled & 0x02));
     }
-    StackView.onDeactivated: Chiaki.window.keepVideo = false
+    StackView.onDeactivated: {
+        if (Chiaki.window.splitPickerOpen)
+            Chiaki.window.splitPickerOpen = false;
+        Chiaki.window.keepVideo = false;
+    }
 
     Component.onCompleted: {
         updateSeparateMenuGeometry();
@@ -725,7 +890,7 @@ Item {
                     if(Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.Custom)
                         placeboSettingsButton;
                     else
-                        displaySettingsButton;
+                        splitRegionButton;
                 }
                 Keys.onReturnPressed: {
                     menuController.close();
@@ -742,10 +907,33 @@ Item {
                 checkable: false
                 onClicked: root.openPlaceboSettings()
                 KeyNavigation.left: displaySettingsButton
+                KeyNavigation.right: splitRegionButton
                 visible: Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.Custom
                 Keys.onReturnPressed: {
                     menuController.close();
                     clicked();
+                }
+                Keys.onEscapePressed: menuController.close()
+            }
+
+            ToolButton {
+                id: splitRegionButton
+                text: qsTr("Split-Screen Region...")
+                padding: 10
+                checkable: false
+                onClicked: {
+                    menuController.close();
+                    view.openSplitPicker();
+                }
+                KeyNavigation.left: {
+                    if (Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.Custom)
+                        placeboSettingsButton;
+                    else
+                        displaySettingsButton;
+                }
+                Keys.onReturnPressed: {
+                    menuController.close();
+                    view.openSplitPicker();
                 }
                 Keys.onEscapePressed: menuController.close()
             }
@@ -900,12 +1088,271 @@ Item {
             menuController.close();
             root.openPlaceboSettings();
         }
+        onSplitRegionRequested: {
+            menuController.close();
+            view.openSplitPicker();
+        }
         onMainViewRequested: root.showMainView()
         onCloseAnimationFinished: {
             if (view.hostWindow)
                 view.hostWindow.requestActivate();
             menuController.closing = false;
             view.updateOverlayInteractionActive();
+        }
+    }
+
+    Item {
+        id: splitPickerOverlay
+        anchors.fill: parent
+        visible: Chiaki.window.splitPickerOpen
+        enabled: visible
+        z: 100
+        focus: true
+
+        onVisibleChanged: {
+            if (visible)
+                forceActiveFocus(Qt.TabFocusReason);
+        }
+
+        readonly property real selX: view.pickerX * width
+        readonly property real selY: view.pickerY * height
+        readonly property real selW: view.pickerWidth * width
+        readonly property real selH: view.pickerHeight * height
+
+        Keys.onEscapePressed: view.closeSplitPicker(false)
+        Keys.onReturnPressed: view.closeSplitPicker(true)
+        Keys.onEnterPressed: view.closeSplitPicker(true)
+
+        // Darken everything outside the selected region.
+        Rectangle {
+            x: 0
+            y: 0
+            width: parent.width
+            height: splitPickerOverlay.selY
+            color: "#73000000"
+        }
+        Rectangle {
+            x: 0
+            y: splitPickerOverlay.selY + splitPickerOverlay.selH
+            width: parent.width
+            height: Math.max(0, parent.height - (splitPickerOverlay.selY + splitPickerOverlay.selH))
+            color: "#73000000"
+        }
+        Rectangle {
+            x: 0
+            y: splitPickerOverlay.selY
+            width: splitPickerOverlay.selX
+            height: splitPickerOverlay.selH
+            color: "#73000000"
+        }
+        Rectangle {
+            x: splitPickerOverlay.selX + splitPickerOverlay.selW
+            y: splitPickerOverlay.selY
+            width: Math.max(0, parent.width - (splitPickerOverlay.selX + splitPickerOverlay.selW))
+            height: splitPickerOverlay.selH
+            color: "#73000000"
+        }
+
+        // Faint helper grid: quarters and stronger half lines.
+        Repeater {
+            model: [0.25, 0.5, 0.75]
+            Rectangle {
+                x: Math.round(modelData * splitPickerOverlay.width)
+                y: 0
+                width: 1
+                height: splitPickerOverlay.height
+                color: "white"
+                opacity: modelData === 0.5
+                    ? (view.pickerDragging ? 0.55 : 0.28)
+                    : (view.pickerDragging ? 0.32 : 0.14)
+            }
+        }
+        Repeater {
+            model: [0.25, 0.5, 0.75]
+            Rectangle {
+                x: 0
+                y: Math.round(modelData * splitPickerOverlay.height)
+                width: splitPickerOverlay.width
+                height: 1
+                color: "white"
+                opacity: modelData === 0.5
+                    ? (view.pickerDragging ? 0.55 : 0.28)
+                    : (view.pickerDragging ? 0.32 : 0.14)
+            }
+        }
+
+        // Bright selected-region border.
+        Rectangle {
+            x: splitPickerOverlay.selX
+            y: splitPickerOverlay.selY
+            width: splitPickerOverlay.selW
+            height: splitPickerOverlay.selH
+            color: "transparent"
+            border.color: Material.accent
+            border.width: 3
+            radius: 1
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton
+            hoverEnabled: true
+            cursorShape: Qt.CrossCursor
+            onPressed: (mouse) => {
+                if (mouse.button !== Qt.LeftButton)
+                    return;
+                view.beginPickerDrag(mouse.x / width, mouse.y / height);
+            }
+            onPositionChanged: (mouse) => {
+                if (pressed)
+                    view.updatePickerDrag(mouse.x / width, mouse.y / height);
+            }
+            onReleased: view.endPickerDrag()
+            onCanceled: view.endPickerDrag()
+        }
+
+        Rectangle {
+            id: splitPickerToolbar
+            anchors {
+                top: parent.top
+                left: parent.left
+                right: parent.right
+                topMargin: 16
+                leftMargin: 16
+                rightMargin: 16
+            }
+            color: "#e611151b"
+            radius: 10
+            border.color: "#44ffffff"
+            border.width: 1
+            height: splitPickerToolbarContent.height + 24
+
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.AllButtons
+            }
+
+            Item {
+                id: splitPickerToolbarContent
+                anchors {
+                    top: parent.top
+                    left: parent.left
+                    right: parent.right
+                    topMargin: 12
+                    leftMargin: 12
+                    rightMargin: 12
+                }
+                height: splitPickerHeader.height + 8 + splitPickerFlow.height
+
+                RowLayout {
+                    id: splitPickerHeader
+                    anchors {
+                        top: parent.top
+                        left: parent.left
+                        right: parent.right
+                    }
+                    spacing: 10
+
+                    Label {
+                        text: qsTr("Split-Screen Region")
+                        font.bold: true
+                        font.pixelSize: 20
+                        color: "white"
+                    }
+
+                    Label {
+                        id: splitPickerReadout
+                        text: view.splitCropReadout(view.pickerX, view.pickerY,
+                                                    view.pickerWidth, view.pickerHeight)
+                        font.pixelSize: 16
+                        font.bold: true
+                        color: Material.accent
+                    }
+
+                    Label {
+                        text: view.pickerFill ? qsTr("Fill (Stretch Screen)") : qsTr("Fit (Keep Shape)")
+                        font.pixelSize: 14
+                        opacity: 0.85
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    Label {
+                        text: qsTr("Drag on the live video to draw a region  •  Enter = Apply  •  Esc = Cancel")
+                        font.pixelSize: 13
+                        opacity: 0.7
+                        elide: Text.ElideRight
+                    }
+                }
+
+                Flow {
+                    id: splitPickerFlow
+                    anchors {
+                        top: splitPickerHeader.bottom
+                        topMargin: 8
+                        left: parent.left
+                        right: parent.right
+                    }
+                    height: implicitHeight
+                    spacing: 6
+
+                    Button {
+                        text: qsTr("Full Screen (Off)")
+                        focusPolicy: Qt.NoFocus
+                        implicitHeight: 30
+                        topPadding: 5
+                        bottomPadding: 5
+                        leftPadding: 10
+                        rightPadding: 10
+                        font.pixelSize: 13
+                        onClicked: view.disableSplitCropAndClosePicker()
+                    }
+
+                    Repeater {
+                        model: view.splitPickerPresets
+                        Button {
+                            text: modelData.label
+                            focusPolicy: Qt.NoFocus
+                            implicitHeight: 30
+                            topPadding: 5
+                            bottomPadding: 5
+                            leftPadding: 10
+                            rightPadding: 10
+                            font.pixelSize: 13
+                            onClicked: view.applyPickerPreset(modelData.x, modelData.y,
+                                                              modelData.width, modelData.height)
+                        }
+                    }
+
+                    Button {
+                        text: view.pickerFill
+                            ? qsTr("Scaling: Fill (Stretch Screen)")
+                            : qsTr("Scaling: Fit (Keep Shape)")
+                        focusPolicy: Qt.NoFocus
+                        implicitHeight: 30
+                        topPadding: 5
+                        bottomPadding: 5
+                        leftPadding: 10
+                        rightPadding: 10
+                        font.pixelSize: 13
+                        onClicked: view.pickerFill = !view.pickerFill
+                    }
+
+                    Button {
+                        text: qsTr("Apply / Done")
+                        focusPolicy: Qt.NoFocus
+                        implicitHeight: 30
+                        topPadding: 5
+                        bottomPadding: 5
+                        leftPadding: 12
+                        rightPadding: 12
+                        font.pixelSize: 13
+                        font.bold: true
+                        Material.background: Material.accent
+                        onClicked: view.closeSplitPicker(true)
+                    }
+                }
+            }
         }
     }
 
@@ -1246,6 +1693,8 @@ Item {
         function onSessionPinDialogRequested() {
             if (sessionPinDialog.opened || separateSessionPinWindow.visible)
                 return;
+            if (Chiaki.window.splitPickerOpen)
+                Chiaki.window.splitPickerOpen = false;
             menuController.close();
             if (useSeparateMenuWindow)
                 separateSessionPinWindow.visible = true;
@@ -1257,6 +1706,8 @@ Item {
         function onSessionStopDialogRequested() {
             if (sessionStopDialog.opened || separateSessionStopWindow.visible)
                 return;
+            if (Chiaki.window.splitPickerOpen)
+                Chiaki.window.splitPickerOpen = false;
             menuController.close();
             if (useSeparateMenuWindow)
                 separateSessionStopWindow.visible = true;
@@ -1279,7 +1730,13 @@ Item {
             }
         }
 
+        function onSplitPickerOpenChanged() {
+            view.handleSplitPickerOpenChanged();
+        }
+
         function onMenuRequested() {
+            if (Chiaki.window.splitPickerOpen)
+                return;
             if (sessionPinDialog.opened || sessionStopDialog.opened || separateSessionPinWindow.visible || separateSessionStopWindow.visible)
                 return;
             menuController.toggle();
@@ -1290,8 +1747,11 @@ Item {
         target: Chiaki
 
         function onSessionChanged() {
-            if (!Chiaki.session)
+            if (!Chiaki.session) {
+                if (Chiaki.window.splitPickerOpen)
+                    Chiaki.window.splitPickerOpen = false;
                 menuController.close();
+            }
         }
     }
     Connections {

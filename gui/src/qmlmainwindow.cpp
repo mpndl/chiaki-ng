@@ -53,6 +53,7 @@ extern "C" {
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QtGlobal>
+#include <vector>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -2437,6 +2438,41 @@ static const struct pl_hook *load_mpv_hook(pl_gpu gpu, const QString &path)
     return hook;
 }
 
+static QRectF clamp_split_crop_rect(const QRectF &rect)
+{
+    const qreal min_size = 0.05;
+    if (!qIsFinite(rect.x()) || !qIsFinite(rect.y()) ||
+        !qIsFinite(rect.width()) || !qIsFinite(rect.height()))
+        return QRectF(0.25, 0.50, 0.50, 0.50);
+    const QRectF normalized = rect.normalized();
+    const qreal x = qBound<qreal>(0.0, normalized.x(), 1.0 - min_size);
+    const qreal y = qBound<qreal>(0.0, normalized.y(), 1.0 - min_size);
+    const qreal w = qBound<qreal>(min_size, normalized.width(), 1.0 - x);
+    const qreal h = qBound<qreal>(min_size, normalized.height(), 1.0 - y);
+    return QRectF(x, y, w, h);
+}
+
+static bool split_crop_rect_equal(const QRectF &a, const QRectF &b)
+{
+    return qFuzzyCompare(a.x(), b.x()) && qFuzzyCompare(a.y(), b.y()) &&
+           qFuzzyCompare(a.width(), b.width()) && qFuzzyCompare(a.height(), b.height());
+}
+
+// Map a normalized (0..1) region onto a frame's pixel-space crop rectangle.
+static pl_rect2df split_crop_to_frame_rect(const pl_rect2df &base, const QRectF &normalized)
+{
+    const float base_x0 = base.x0;
+    const float base_y0 = base.y0;
+    const float base_w = base.x1 - base.x0;
+    const float base_h = base.y1 - base.y0;
+    pl_rect2df r;
+    r.x0 = base_x0 + static_cast<float>(normalized.x()) * base_w;
+    r.y0 = base_y0 + static_cast<float>(normalized.y()) * base_h;
+    r.x1 = base_x0 + static_cast<float>(normalized.x() + normalized.width()) * base_w;
+    r.y1 = base_y0 + static_cast<float>(normalized.y() + normalized.height()) * base_h;
+    return r;
+}
+
 static bool uses_fsrcnnx(PlaceboUpscaler upscaler)
 {
     return upscaler == PlaceboUpscaler::FSRCNNX8 || upscaler == PlaceboUpscaler::FSRCNNX16;
@@ -2767,7 +2803,7 @@ void QmlMainWindow::releaseInput()
     if (!grab_input)
         return;
     grab_input--;
-    if (!grab_input && has_video && settings->GetHideCursor())
+    if (!grab_input && has_video && settings->GetHideCursor() && !splitPickerOpen())
         setCursor(Qt::BlankCursor);
     if (session)
         session->BlockInput(grab_input);
@@ -2863,6 +2899,142 @@ void QmlMainWindow::setZoomFactor(float factor)
     emit zoomFactorChanged();
 }
 
+bool QmlMainWindow::splitCropEnabled() const
+{
+    QMutexLocker locker(&split_crop_mutex);
+    return split_crop_enabled;
+}
+
+void QmlMainWindow::setSplitCropEnabled(bool enabled)
+{
+    bool changed = false;
+    {
+        QMutexLocker locker(&split_crop_mutex);
+        if (split_crop_enabled != enabled) {
+            split_crop_enabled = enabled;
+            changed = true;
+        }
+    }
+    if (changed) {
+        qCInfo(chiakiGui) << "Split-screen region crop" << (enabled ? "enabled" : "disabled");
+        emit splitCropEnabledChanged();
+        scheduleUpdate(true, UpdateRequestReason::Unknown);
+    }
+}
+
+QRectF QmlMainWindow::splitCropRect() const
+{
+    QMutexLocker locker(&split_crop_mutex);
+    return split_crop_rect;
+}
+
+void QmlMainWindow::setSplitCropRect(const QRectF &rect)
+{
+    const QRectF clamped = clamp_split_crop_rect(rect);
+    bool changed = false;
+    {
+        QMutexLocker locker(&split_crop_mutex);
+        if (!split_crop_rect_equal(split_crop_rect, clamped)) {
+            split_crop_rect = clamped;
+            changed = true;
+        }
+    }
+    if (settings)
+        settings->SetSplitCropRect(clamped);
+    if (changed) {
+        emit splitCropRectChanged();
+        scheduleUpdate(true, UpdateRequestReason::Unknown);
+    }
+}
+
+bool QmlMainWindow::splitCropFill() const
+{
+    QMutexLocker locker(&split_crop_mutex);
+    return split_crop_fill;
+}
+
+void QmlMainWindow::setSplitCropFill(bool fill)
+{
+    bool changed = false;
+    {
+        QMutexLocker locker(&split_crop_mutex);
+        if (split_crop_fill != fill) {
+            split_crop_fill = fill;
+            changed = true;
+        }
+    }
+    if (settings)
+        settings->SetSplitCropFill(fill);
+    if (changed) {
+        emit splitCropFillChanged();
+        scheduleUpdate(true, UpdateRequestReason::Unknown);
+    }
+}
+
+bool QmlMainWindow::splitPickerOpen() const
+{
+    QMutexLocker locker(&split_crop_mutex);
+    return split_picker_open;
+}
+
+void QmlMainWindow::setSplitPickerOpen(bool open)
+{
+    bool changed = false;
+    {
+        QMutexLocker locker(&split_crop_mutex);
+        if (split_picker_open != open) {
+            split_picker_open = open;
+            changed = true;
+        }
+    }
+    if (!changed)
+        return;
+    if (open) {
+        setCursor(Qt::ArrowCursor);
+    } else if (!grab_input && has_video && settings && settings->GetHideCursor()) {
+        setCursor(Qt::BlankCursor);
+    }
+    emit splitPickerOpenChanged();
+    scheduleUpdate(true, UpdateRequestReason::Unknown);
+}
+
+void QmlMainWindow::applySplitCropRegion(qreal x, qreal y, qreal width, qreal height, bool fill)
+{
+    const QRectF clamped = clamp_split_crop_rect(QRectF(x, y, width, height));
+    bool enabled_changed = false;
+    bool rect_changed = false;
+    bool fill_changed = false;
+    {
+        QMutexLocker locker(&split_crop_mutex);
+        if (!split_crop_enabled) {
+            split_crop_enabled = true;
+            enabled_changed = true;
+        }
+        if (!split_crop_rect_equal(split_crop_rect, clamped)) {
+            split_crop_rect = clamped;
+            rect_changed = true;
+        }
+        if (split_crop_fill != fill) {
+            split_crop_fill = fill;
+            fill_changed = true;
+        }
+    }
+    if (settings) {
+        settings->SetSplitCropRect(clamped);
+        settings->SetSplitCropFill(fill);
+        settings->Sync();
+    }
+    if (enabled_changed) {
+        qCInfo(chiakiGui) << "Split-screen region crop enabled";
+        emit splitCropEnabledChanged();
+    }
+    if (rect_changed)
+        emit splitCropRectChanged();
+    if (fill_changed)
+        emit splitCropFillChanged();
+    scheduleUpdate(true, UpdateRequestReason::Unknown);
+}
+
 QmlMainWindow::VideoPreset QmlMainWindow::videoPreset() const
 {
     return video_preset;
@@ -2878,6 +3050,40 @@ void QmlMainWindow::setVideoPreset(VideoPreset preset)
 void QmlMainWindow::setSettings(Settings *new_settings)
 {
     settings = new_settings;
+    bool enabled_changed = false;
+    bool picker_changed = false;
+    bool rect_changed = false;
+    bool fill_changed = false;
+    {
+        QMutexLocker locker(&split_crop_mutex);
+        const QRectF new_rect = settings ? clamp_split_crop_rect(settings->GetSplitCropRect())
+                                         : QRectF(0.25, 0.50, 0.50, 0.50);
+        const bool new_fill = settings ? settings->GetSplitCropFill() : false;
+        if (split_crop_enabled) {
+            split_crop_enabled = false;
+            enabled_changed = true;
+        }
+        if (split_picker_open) {
+            split_picker_open = false;
+            picker_changed = true;
+        }
+        if (!split_crop_rect_equal(split_crop_rect, new_rect)) {
+            split_crop_rect = new_rect;
+            rect_changed = true;
+        }
+        if (split_crop_fill != new_fill) {
+            split_crop_fill = new_fill;
+            fill_changed = true;
+        }
+    }
+    if (enabled_changed)
+        emit splitCropEnabledChanged();
+    if (picker_changed)
+        emit splitPickerOpenChanged();
+    if (rect_changed)
+        emit splitCropRectChanged();
+    if (fill_changed)
+        emit splitCropFillChanged();
     QString profile = settings->GetCurrentProfile();
     qCCritical(chiakiGui) << "Current Profile: " << profile;
     if(profile.isEmpty())
@@ -4842,6 +5048,15 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
     qparams.interpolation_threshold = 0.01;
     qparams.timeout = 0;
 
+    {
+        QMutexLocker locker(&split_crop_mutex);
+        split_crop_enabled = false;
+        split_picker_open = false;
+        split_crop_rect = settings ? clamp_split_crop_rect(settings->GetSplitCropRect())
+                                   : QRectF(0.25, 0.50, 0.50, 0.50);
+        split_crop_fill = settings ? settings->GetSplitCropFill() : false;
+    }
+
     auto initOpenGLBackend = [&]() -> bool {
         QSurfaceFormat format = QSurfaceFormat::defaultFormat();
         format.setRenderableType(QSurfaceFormat::OpenGL);
@@ -5167,6 +5382,23 @@ renderer_backend_ready:
         grab_input = 0;
         if (session)
             session->BlockInput(0);
+        bool picker_was_open = false;
+        bool crop_was_enabled = false;
+        {
+            QMutexLocker locker(&split_crop_mutex);
+            if (split_picker_open) {
+                split_picker_open = false;
+                picker_was_open = true;
+            }
+            if (!s && split_crop_enabled) {
+                split_crop_enabled = false;
+                crop_was_enabled = true;
+            }
+        }
+        if (picker_was_open)
+            emit splitPickerOpenChanged();
+        if (crop_was_enabled)
+            emit splitCropEnabledChanged();
         // Only drain at session end (teardown): prevents frame_mix use-after-free.
         // At session start draining would visibly freeze the connecting UI, so the
         // queue reset below waits only for a render that is drawing queued frames.
@@ -5851,7 +6083,7 @@ void QmlMainWindow::completeStartupVideoVisibility(quint64 generation)
 
     has_video = true;
     startup_first_real_frame_queued_pending_visibility.storeRelease(0);
-    if (!grab_input && settings->GetHideCursor())
+    if (!grab_input && settings->GetHideCursor() && !splitPickerOpen())
         setCursor(Qt::BlankCursor);
     emit hasVideoChanged();
     startup_video_visible_refresh_pending.storeRelease(1);
@@ -7278,14 +7510,48 @@ void QmlMainWindow::render()
         return true;
     };
 
-    const struct pl_frame *hint_frame = nullptr;
-    for (int i = 0; i < frame_mix.num_frames; i++) {
-        if (frame_mix.timestamps[i] > 0.0f)
-            break;
-        hint_frame = frame_mix.frames[i];
+    bool split_picker_open_snapshot = false;
+    bool split_crop_active = false;
+    bool split_crop_fill_snapshot = false;
+    QRectF split_crop_rect_snapshot;
+    {
+        QMutexLocker locker(&split_crop_mutex);
+        split_picker_open_snapshot = split_picker_open;
+        split_crop_active = split_crop_enabled && !split_picker_open;
+        split_crop_fill_snapshot = split_crop_fill;
+        split_crop_rect_snapshot = split_crop_rect;
     }
-    if (!hint_frame && frame_mix.num_frames)
-        hint_frame = frame_mix.frames[0];
+
+    // Apply the region crop to per-render copies only; queued frames may be
+    // reused across renders and must not be mutated.
+    struct pl_frame_mix render_frame_mix = frame_mix;
+    std::vector<pl_frame> split_frame_copies;
+    std::vector<const struct pl_frame *> split_frame_ptrs;
+    if (split_crop_active && frame_mix.num_frames > 0) {
+        const size_t frame_count = static_cast<size_t>(frame_mix.num_frames);
+        split_frame_copies.resize(frame_count);
+        split_frame_ptrs.resize(frame_count);
+        for (size_t i = 0; i < frame_count; i++) {
+            const struct pl_frame *src_frame = frame_mix.frames[i];
+            if (src_frame && src_frame->num_planes > 0) {
+                split_frame_copies[i] = *src_frame;
+                split_frame_copies[i].crop = split_crop_to_frame_rect(src_frame->crop, split_crop_rect_snapshot);
+                split_frame_ptrs[i] = &split_frame_copies[i];
+            } else {
+                split_frame_ptrs[i] = src_frame;
+            }
+        }
+        render_frame_mix.frames = split_frame_ptrs.data();
+    }
+
+    const struct pl_frame *hint_frame = nullptr;
+    for (int i = 0; i < render_frame_mix.num_frames; i++) {
+        if (render_frame_mix.timestamps[i] > 0.0f)
+            break;
+        hint_frame = render_frame_mix.frames[i];
+    }
+    if (!hint_frame && render_frame_mix.num_frames)
+        hint_frame = render_frame_mix.frames[0];
     struct pl_color_space hint = hint_frame ? hint_frame->color : pl_color_space{};
     // libplacebo API 361 and later read a hint with unknown primaries and transfer as a request for
     // VK_COLOR_SPACE_PASS_THROUGH_EXT, and switching MoltenVK's swapchain to it waits forever for the
@@ -7501,25 +7767,39 @@ void QmlMainWindow::render()
     }
 
     if (hint_frame) {
+        const pl_rect2df full_target_crop = target_frame.crop;
         pl_rect2df crop = hint_frame->crop;
-        switch (video_mode) {
-        case VideoMode::Normal:
+        if (split_picker_open_snapshot) {
+            // Picker needs the whole uncropped frame visible.
             pl_rect2df_aspect_copy(&target_frame.crop, &crop, 0.0);
-            break;
-        case VideoMode::Stretch:
-            // Nothing to do, target.crop already covers the full image
-            break;
-        case VideoMode::Zoom:
-            if(zoom_factor == -1)
-                pl_rect2df_aspect_copy(&target_frame.crop, &crop, 1.0);
-            else
-            {
-                const float z = powf(2.0f, zoom_factor);
-                const float sx = z * fabsf(pl_rect_w(crop)) / pl_rect_w(target_frame.crop);
-                const float sy = z * fabsf(pl_rect_h(crop)) / pl_rect_h(target_frame.crop);
-                pl_rect2df_stretch(&target_frame.crop, sx, sy);
+        } else if (split_crop_active) {
+            if (split_crop_fill_snapshot) {
+                // Fill / Stretch: cropped region fills the whole output.
+                target_frame.crop = full_target_crop;
+            } else {
+                // Fit / Keep Aspect: libplacebo fits the cropped region.
+                pl_rect2df_aspect_copy(&target_frame.crop, &crop, 0.0);
             }
-            break;
+        } else {
+            switch (video_mode) {
+            case VideoMode::Normal:
+                pl_rect2df_aspect_copy(&target_frame.crop, &crop, 0.0);
+                break;
+            case VideoMode::Stretch:
+                // Nothing to do, target.crop already covers the full image
+                break;
+            case VideoMode::Zoom:
+                if(zoom_factor == -1)
+                    pl_rect2df_aspect_copy(&target_frame.crop, &crop, 1.0);
+                else
+                {
+                    const float z = powf(2.0f, zoom_factor);
+                    const float sx = z * fabsf(pl_rect_w(crop)) / pl_rect_w(target_frame.crop);
+                    const float sy = z * fabsf(pl_rect_h(crop)) / pl_rect_h(target_frame.crop);
+                    pl_rect2df_stretch(&target_frame.crop, sx, sy);
+                }
+                break;
+            }
         }
     }
     // Disable background transparency by default if the swapchain does not
@@ -7577,8 +7857,8 @@ void QmlMainWindow::render()
         }
     }
 
-    for (int i = 0; i < frame_mix.num_frames; i++) {
-        const struct pl_frame *mix_frame = frame_mix.frames[i];
+    for (int i = 0; i < render_frame_mix.num_frames; i++) {
+        const struct pl_frame *mix_frame = render_frame_mix.frames[i];
         if (!mix_frame || mix_frame->num_planes <= 0) {
             qCWarning(chiakiGui) << "Frame mix contains an invalid frame, skipping render";
             if (placebo_reset_pending.loadAcquire() == 0)
@@ -7614,9 +7894,11 @@ void QmlMainWindow::render()
         logLatencyStats("render_prep", render_call_begin_us - render_entry_us_local);
     if (render_call_begin_us >= render_setup_begin_us)
         logRenderSetupStats(render_call_begin_us, render_call_begin_us - render_setup_begin_us);
+    const struct pl_frame *render_image_frame = render_frame_mix.num_frames > 0
+        ? render_frame_mix.frames[0] : &direct_render_frame;
     if (!(bypass_frame_queue
-        ? pl_render_image(placebo_renderer, &direct_render_frame, &target_frame, &params)
-        : pl_render_image_mix(placebo_renderer, &frame_mix, &target_frame, &params)))
+        ? pl_render_image(placebo_renderer, render_image_frame, &target_frame, &params)
+        : pl_render_image_mix(placebo_renderer, &render_frame_mix, &target_frame, &params)))
     {
         qCWarning(chiakiGui) << "Failed to render Placebo frame!";
         close_started_frame(false);
@@ -7666,6 +7948,17 @@ bool QmlMainWindow::handleShortcut(QKeyEvent *event)
         return false;
 
     switch (event->key()) {
+    case Qt::Key_B:
+        if (has_video) {
+            if (splitPickerOpen())
+                setSplitPickerOpen(false);
+            setSplitCropEnabled(!splitCropEnabled());
+        }
+        return true;
+    case Qt::Key_G:
+        if (has_video)
+            setSplitPickerOpen(!splitPickerOpen());
+        return true;
     case Qt::Key_S:
         if (has_video)
             setVideoMode(videoMode() == VideoMode::Stretch ? VideoMode::Normal : VideoMode::Stretch);
@@ -7703,13 +7996,14 @@ bool QmlMainWindow::nvidiaCard() const
 
 bool QmlMainWindow::event(QEvent *event)
 {
+    const bool picker_open = splitPickerOpen();
     switch (event->type()) {
     case QEvent::MouseMove:
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonRelease:
         if (static_cast<QMouseEvent*>(event)->source() != Qt::MouseEventNotSynthesized)
             return true;
-        if (session && !grab_input) {
+        if (session && !grab_input && !picker_open) {
             if (event->type() == QEvent::MouseMove)
                 session->HandleMouseMoveEvent(static_cast<QMouseEvent*>(event), width(), height());
             else if (event->type() == QEvent::MouseButtonPress)
@@ -7721,6 +8015,8 @@ bool QmlMainWindow::event(QEvent *event)
         QGuiApplication::sendEvent(quick_window, event);
         break;
     case QEvent::MouseButtonDblClick:
+        if (picker_open)
+            break;
         if(!settings->GetFullscreenDoubleClickEnabled())
             break;
         if (session && !grab_input) {
@@ -7734,7 +8030,7 @@ bool QmlMainWindow::event(QEvent *event)
         if (handleShortcut(static_cast<QKeyEvent*>(event)))
             return true;
     case QEvent::KeyRelease:
-        if (session && !grab_input) {
+        if (session && !grab_input && !picker_open) {
             QKeyEvent *e = static_cast<QKeyEvent*>(event);
             if (!e->spontaneous()) {
                 QGuiApplication::sendEvent(quick_window, event);
@@ -7749,7 +8045,7 @@ bool QmlMainWindow::event(QEvent *event)
     case QEvent::TouchBegin:
     case QEvent::TouchUpdate:
     case QEvent::TouchEnd:
-        if (session && !grab_input) {
+        if (session && !grab_input && !picker_open) {
             session->HandleTouchEvent(static_cast<QTouchEvent*>(event), width(), height());
             return true;
         }

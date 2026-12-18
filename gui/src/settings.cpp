@@ -738,6 +738,32 @@ void Settings::SetZoomFactor(float factor)
 	settings.setValue("settings/zoom_factor", QString("%1").arg(factor, 0, 'f', 2));
 }
 
+QRectF Settings::GetSplitCropRect() const
+{
+	const QStringList parts = settings.value("settings/split_crop_rect",
+			QStringLiteral("0.25,0.50,0.50,0.50")).toString().split(QLatin1Char(','));
+	if (parts.size() != 4)
+		return QRectF(0.25, 0.50, 0.50, 0.50);
+	bool ok_x = false, ok_y = false, ok_w = false, ok_h = false;
+	const qreal x = parts.at(0).trimmed().toDouble(&ok_x);
+	const qreal y = parts.at(1).trimmed().toDouble(&ok_y);
+	const qreal w = parts.at(2).trimmed().toDouble(&ok_w);
+	const qreal h = parts.at(3).trimmed().toDouble(&ok_h);
+	if (!ok_x || !ok_y || !ok_w || !ok_h)
+		return QRectF(0.25, 0.50, 0.50, 0.50);
+	return QRectF(x, y, w, h);
+}
+
+void Settings::SetSplitCropRect(const QRectF &rect)
+{
+	settings.setValue("settings/split_crop_rect",
+			QStringLiteral("%1,%2,%3,%4")
+				.arg(rect.x(), 0, 'f', 6)
+				.arg(rect.y(), 0, 'f', 6)
+				.arg(rect.width(), 0, 'f', 6)
+				.arg(rect.height(), 0, 'f', 6));
+}
+
 float Settings::GetPacketLossReportedMax() const
 {
 	if (settings.contains("settings/packet_loss_reported_max"))
