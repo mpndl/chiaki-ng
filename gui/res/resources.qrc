@@ -29,5 +29,8 @@
     <file alias="FSR.glsl">shaders/FSR.glsl</file>
     <file alias="FSRCNNX_x2_8-0-4-1.glsl">shaders/FSRCNNX_x2_8-0-4-1.glsl</file>
     <file alias="FSRCNNX_x2_16-0-4-1.glsl">shaders/FSRCNNX_x2_16-0-4-1.glsl</file>
+    <file alias="splitscreen_tetris.hook">shaders/splitscreen_tetris.hook</file>
+    <file alias="splitscreen_superview.hook">shaders/splitscreen_superview.hook</file>
+    <file alias="splitscreen.conf">shaders/splitscreen.conf</file>
   </qresource>
 </RCC>

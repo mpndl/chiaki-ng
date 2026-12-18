@@ -1,0 +1,33 @@
+// chiaki-ng native split-screen SuperView shader (libplacebo mpv .hook syntax).
+// Edit the parameter values below and save; chiaki-ng reloads this file live.
+// At runtime, half=top|bottom in splitscreen.conf overrides use_top_half here.
+
+//!PARAM center_scale
+//!DESC SuperView center scale (0.50 = strongest edge squish, 1.00 = uniform)
+//!TYPE float
+//!MINIMUM 0.50
+//!MAXIMUM 1.00
+0.70
+
+//!PARAM use_top_half
+//!DESC Select top half (1) or bottom half (0)
+//!TYPE int
+//!MINIMUM 0
+//!MAXIMUM 1
+0
+
+//!HOOK MAIN
+//!BIND HOOKED
+//!DESC SuperView split-screen warp
+vec4 hook()
+{
+    float u = HOOKED_pos.x * 2.0 - 1.0;
+    float u5 = u * u * u * u * u;
+    float s = center_scale * u + (1.0 - center_scale) * u5;
+
+    float src_x = clamp(s * 0.5 + 0.5, 0.0, 1.0);
+    float half_y0 = use_top_half == 1 ? 0.0 : 0.5;
+    float src_y = clamp(half_y0 + HOOKED_pos.y * 0.5, 0.0, 1.0);
+
+    return HOOKED_tex(vec2(src_x, src_y));
+}

@@ -1,0 +1,162 @@
+// chiaki-ng native split-screen Tetris HUD shader (libplacebo mpv .hook syntax).
+// Renders the center 960x540 (16:9) region of the active split-screen half at
+// 1:1 aspect, then overlays tunable HUD corner boxes sampled from that half.
+// Edit the parameter values below and save; chiaki-ng reloads this file live.
+// At runtime, half=top|bottom in splitscreen.conf overrides use_top_half here.
+
+//!PARAM minimap_src_x0
+//!DESC Minimap source left (within active half)
+//!TYPE float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.040
+
+//!PARAM minimap_src_y0
+//!DESC Minimap source top (within active half)
+//!TYPE float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.050
+
+//!PARAM minimap_src_x1
+//!DESC Minimap source right (within active half)
+//!TYPE float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.170
+
+//!PARAM minimap_src_y1
+//!DESC Minimap source bottom (within active half)
+//!TYPE float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.470
+
+//!PARAM minimap_dst_x0
+//!DESC Minimap output left
+//!TYPE float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.015
+
+//!PARAM minimap_dst_y0
+//!DESC Minimap output top
+//!TYPE float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.015
+
+//!PARAM minimap_dst_x1
+//!DESC Minimap output right
+//!TYPE float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.275
+
+//!PARAM minimap_dst_y1
+//!DESC Minimap output bottom
+//!TYPE float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.435
+
+//!PARAM ammo_src_x0
+//!DESC Ammo/equipment source left (within active half)
+//!TYPE float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.835
+
+//!PARAM ammo_src_y0
+//!DESC Ammo/equipment source top (within active half)
+//!TYPE float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.660
+
+//!PARAM ammo_src_x1
+//!DESC Ammo/equipment source right (within active half)
+//!TYPE float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.995
+
+//!PARAM ammo_src_y1
+//!DESC Ammo/equipment source bottom (within active half)
+//!TYPE float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.975
+
+//!PARAM ammo_dst_x0
+//!DESC Ammo/equipment output left
+//!TYPE float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.675
+
+//!PARAM ammo_dst_y0
+//!DESC Ammo/equipment output top
+//!TYPE float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.670
+
+//!PARAM ammo_dst_x1
+//!DESC Ammo/equipment output right
+//!TYPE float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.995
+
+//!PARAM ammo_dst_y1
+//!DESC Ammo/equipment output bottom
+//!TYPE float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.985
+
+//!PARAM use_top_half
+//!DESC Select top half (1) or bottom half (0)
+//!TYPE int
+//!MINIMUM 0
+//!MAXIMUM 1
+0
+
+//!HOOK MAIN
+//!BIND HOOKED
+//!DESC Tetris HUD split-screen composite
+vec4 hook()
+{
+    float half_y0 = use_top_half == 1 ? 0.0 : 0.5;
+
+    // Center 960x540 (16:9) region of the active split half, mapped across the
+    // entire 16:9 output frame without distortion.
+    vec2 center_uv = vec2(0.25 + HOOKED_pos.x * 0.5,
+                          half_y0 + HOOKED_pos.y * 0.5);
+    vec4 color = HOOKED_tex(center_uv);
+
+    // Top-left minimap overlay.
+    if (HOOKED_pos.x >= minimap_dst_x0 && HOOKED_pos.x < minimap_dst_x1 &&
+        HOOKED_pos.y >= minimap_dst_y0 && HOOKED_pos.y < minimap_dst_y1) {
+        vec2 t = vec2(
+            (HOOKED_pos.x - minimap_dst_x0) / max(minimap_dst_x1 - minimap_dst_x0, 0.00001),
+            (HOOKED_pos.y - minimap_dst_y0) / max(minimap_dst_y1 - minimap_dst_y0, 0.00001));
+        vec2 src = vec2(mix(minimap_src_x0, minimap_src_x1, t.x),
+                        half_y0 + mix(minimap_src_y0, minimap_src_y1, t.y) * 0.5);
+        color = HOOKED_tex(src);
+    }
+
+    // Bottom-right ammo / equipment / streaks overlay.
+    if (HOOKED_pos.x >= ammo_dst_x0 && HOOKED_pos.x < ammo_dst_x1 &&
+        HOOKED_pos.y >= ammo_dst_y0 && HOOKED_pos.y < ammo_dst_y1) {
+        vec2 t = vec2(
+            (HOOKED_pos.x - ammo_dst_x0) / max(ammo_dst_x1 - ammo_dst_x0, 0.00001),
+            (HOOKED_pos.y - ammo_dst_y0) / max(ammo_dst_y1 - ammo_dst_y0, 0.00001));
+        vec2 src = vec2(mix(ammo_src_x0, ammo_src_x1, t.x),
+                        half_y0 + mix(ammo_src_y0, ammo_src_y1, t.y) * 0.5);
+        color = HOOKED_tex(src);
+    }
+
+    return color;
+}

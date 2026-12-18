@@ -3,6 +3,7 @@
 #include "streamsession.h"
 #include "settings.h"
 
+#include <QByteArray>
 #include <QMutex>
 #include <QAtomicInteger>
 #include <QWindow>
@@ -40,6 +41,7 @@ Q_DECLARE_LOGGING_CATEGORY(chiakiGui);
 class Settings;
 class StreamSession;
 class QmlBackend;
+class QFileSystemWatcher;
 class QOffscreenSurface;
 class QOpenGLContext;
 class QOpenGLFramebufferObject;
@@ -91,6 +93,14 @@ public:
         Zoom
     };
     Q_ENUM(VideoMode);
+
+    enum class SplitScreenMode {
+        Off,
+        HalfCrop,
+        TetrisHUD,
+        SuperView
+    };
+    Q_ENUM(SplitScreenMode);
 
     enum class VideoPreset {
         Fast,
@@ -264,6 +274,15 @@ private:
                           bool synthetic_warmup = false);
     void refreshPendingFrameAge();
     void snapshotPendingFrame();
+    void initSplitScreenSupport();
+    void ensureDefaultSplitScreenFiles();
+    void refreshSplitScreenWatchPaths();
+    void loadSplitScreenConfigFromDisk(bool applyModeChange);
+    void syncSplitScreenConfMode(const QString &mode_name);
+    void onSplitScreenFilesChanged();
+    void cycleSplitScreenMode();
+    void reloadSplitScreenFromDisk();
+    void applyPendingSplitScreenReload();
     bool handleShortcut(QKeyEvent *event);
     bool event(QEvent *event) override;
     QObject *focusObject() const override;
@@ -465,6 +484,28 @@ private:
     const struct pl_hook *fsr_hook = nullptr;
     const struct pl_hook *fsrcnnx_hook_8 = nullptr;
     const struct pl_hook *fsrcnnx_hook_16 = nullptr;
+
+    // Native split-screen modes and live-reloadable external hook shaders.
+    // split_screen_mode and split_half_top are shared between the GUI thread
+    // (shortcuts/config watcher) and the render thread via atomics.
+    QAtomicInteger<int> split_screen_mode = 0; // SplitScreenMode
+    QAtomicInteger<int> split_half_top = 0;
+    QAtomicInteger<int> splitscreen_reload_pending = 0;
+    QMutex split_custom_path_mutex;
+    QString split_custom_shader_path;
+    QString split_last_conf_mode; // GUI thread only
+    QString splitscreen_config_dir;
+    QString splitscreen_conf_path;
+    QString splitscreen_tetris_path;
+    QString splitscreen_superview_path;
+    QFileSystemWatcher *splitscreen_watcher = nullptr;
+    // Parsed and destroyed only on the render thread.
+    const struct pl_hook *split_tetris_hook = nullptr;
+    const struct pl_hook *split_superview_hook = nullptr;
+    const struct pl_hook *split_custom_hook = nullptr;
+    QByteArray split_tetris_loaded_text;
+    QByteArray split_superview_loaded_text;
+    QByteArray split_custom_loaded_text;
 
     struct {
         PFN_vkGetDeviceProcAddr vkGetDeviceProcAddr;

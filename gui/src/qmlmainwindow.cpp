@@ -30,7 +30,13 @@ extern "C" {
 #include <QStandardPaths>
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QFileSystemWatcher>
+#include <QStringList>
+#include <QTextStream>
+#include <vector>
 #include <QWidget>
 #include <QLabel>
 #include <QVBoxLayout>
@@ -2437,6 +2443,110 @@ static const struct pl_hook *load_mpv_hook(pl_gpu gpu, const QString &path)
     return hook;
 }
 
+static const char *split_screen_mode_name(QmlMainWindow::SplitScreenMode mode)
+{
+    switch (mode) {
+    case QmlMainWindow::SplitScreenMode::Off:
+        return "Off";
+    case QmlMainWindow::SplitScreenMode::HalfCrop:
+        return "HalfCrop";
+    case QmlMainWindow::SplitScreenMode::TetrisHUD:
+        return "TetrisHUD";
+    case QmlMainWindow::SplitScreenMode::SuperView:
+        return "SuperView";
+    }
+    return "Unknown";
+}
+
+static bool parse_split_screen_mode(const QString &value, QmlMainWindow::SplitScreenMode *out)
+{
+    const QString v = value.trimmed().toLower();
+    if (v.isEmpty() || v == QLatin1String("off") || v == QLatin1String("none") || v == QLatin1String("0")) {
+        *out = QmlMainWindow::SplitScreenMode::Off;
+        return true;
+    }
+    if (v == QLatin1String("halfcrop") || v == QLatin1String("half-crop") ||
+        v == QLatin1String("half") || v == QLatin1String("crop") || v == QLatin1String("1")) {
+        *out = QmlMainWindow::SplitScreenMode::HalfCrop;
+        return true;
+    }
+    if (v == QLatin1String("tetris") || v == QLatin1String("tetrishud") ||
+        v == QLatin1String("tetris-hud") || v == QLatin1String("2")) {
+        *out = QmlMainWindow::SplitScreenMode::TetrisHUD;
+        return true;
+    }
+    if (v == QLatin1String("superview") || v == QLatin1String("super-view") || v == QLatin1String("3")) {
+        *out = QmlMainWindow::SplitScreenMode::SuperView;
+        return true;
+    }
+    return false;
+}
+
+static QString split_screen_conf_mode_name(QmlMainWindow::SplitScreenMode mode)
+{
+    switch (mode) {
+    case QmlMainWindow::SplitScreenMode::HalfCrop:
+        return QStringLiteral("halfcrop");
+    case QmlMainWindow::SplitScreenMode::TetrisHUD:
+        return QStringLiteral("tetris");
+    case QmlMainWindow::SplitScreenMode::SuperView:
+        return QStringLiteral("superview");
+    case QmlMainWindow::SplitScreenMode::Off:
+    default:
+        return QStringLiteral("off");
+    }
+}
+
+static pl_rect2df crop_rect_to_split_half(const pl_rect2df &src, bool half_top)
+{
+    pl_rect2df r = src;
+    const float y0 = qMin(src.y0, src.y1);
+    const float y1 = qMax(src.y0, src.y1);
+    const float mid = y0 + (y1 - y0) * 0.5f;
+    if (half_top) {
+        r.y0 = y0;
+        r.y1 = mid;
+    } else {
+        r.y0 = mid;
+        r.y1 = y1;
+    }
+    return r;
+}
+
+static QString resolve_split_screen_path(const QString &config_dir, const QString &value)
+{
+    QString path = value.trimmed();
+    if (path.isEmpty())
+        return {};
+    if (path == QLatin1String("~"))
+        path = QDir::homePath();
+    else if (path.startsWith(QLatin1String("~/")))
+        path = QDir::homePath() + path.mid(1);
+    if (QDir::isRelativePath(path))
+        path = config_dir + QLatin1Char('/') + path;
+    return QDir::cleanPath(path);
+}
+
+static bool set_hook_half_parameter(const struct pl_hook *hook, bool half_top)
+{
+    if (!hook || !hook->parameters)
+        return false;
+    bool found = false;
+    for (int i = 0; i < hook->num_parameters; i++) {
+        const struct pl_hook_par *par = &hook->parameters[i];
+        if (!par->name || !par->data || strcmp(par->name, "use_top_half") != 0)
+            continue;
+        if (par->type == PL_VAR_SINT) {
+            par->data->i = half_top ? 1 : 0;
+            found = true;
+        } else if (par->type == PL_VAR_FLOAT) {
+            par->data->f = half_top ? 1.0f : 0.0f;
+            found = true;
+        }
+    }
+    return found;
+}
+
 static bool uses_fsrcnnx(PlaceboUpscaler upscaler)
 {
     return upscaler == PlaceboUpscaler::FSRCNNX8 || upscaler == PlaceboUpscaler::FSRCNNX16;
@@ -2509,6 +2619,351 @@ pl_gpu QmlMainWindow::placeboGpu() const
     return nullptr;
 }
 
+void QmlMainWindow::ensureDefaultSplitScreenFiles()
+{
+    if (!QDir().mkpath(splitscreen_config_dir)) {
+        qCWarning(chiakiGui) << "Failed to create split-screen config directory" << splitscreen_config_dir;
+        return;
+    }
+
+    auto ensure = [this](const QString &dest, const char *resource, const char *label) {
+        if (QFileInfo::exists(dest))
+            return;
+        const QString resource_path = QString::fromLatin1(resource);
+        if (!QFile::copy(resource_path, dest)) {
+            qCWarning(chiakiGui) << "Failed to create default split-screen" << label << "at" << dest
+                                 << "from" << resource_path;
+            return;
+        }
+        QFile::setPermissions(dest, QFileDevice::ReadOwner | QFileDevice::WriteOwner |
+                                        QFileDevice::ReadGroup | QFileDevice::ReadOther);
+        qCInfo(chiakiGui) << "Created default split-screen" << label << "at" << dest;
+    };
+
+    ensure(splitscreen_conf_path, ":/shaders/splitscreen.conf", "config");
+    ensure(splitscreen_tetris_path, ":/shaders/splitscreen_tetris.hook", "Tetris HUD shader");
+    ensure(splitscreen_superview_path, ":/shaders/splitscreen_superview.hook", "SuperView shader");
+}
+
+void QmlMainWindow::initSplitScreenSupport()
+{
+    split_screen_mode.storeRelease(static_cast<int>(SplitScreenMode::Off));
+    split_half_top.storeRelease(0);
+    splitscreen_reload_pending.storeRelease(0);
+    split_last_conf_mode.clear();
+
+    splitscreen_config_dir = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) +
+        QStringLiteral("/Chiaki");
+    splitscreen_conf_path = splitscreen_config_dir + QStringLiteral("/splitscreen.conf");
+    splitscreen_tetris_path = splitscreen_config_dir + QStringLiteral("/splitscreen_tetris.hook");
+    splitscreen_superview_path = splitscreen_config_dir + QStringLiteral("/splitscreen_superview.hook");
+
+    ensureDefaultSplitScreenFiles();
+    loadSplitScreenConfigFromDisk(false);
+    // Always start in Off so normal menus stay clean; reflect that in the
+    // config file so the TUI and shortcuts stay in sync.
+    split_last_conf_mode = QStringLiteral("off");
+    syncSplitScreenConfMode(split_last_conf_mode);
+
+    splitscreen_watcher = new QFileSystemWatcher(this);
+    connect(splitscreen_watcher, &QFileSystemWatcher::fileChanged, this,
+            [this](const QString &) { onSplitScreenFilesChanged(); });
+    connect(splitscreen_watcher, &QFileSystemWatcher::directoryChanged, this,
+            [this](const QString &) { onSplitScreenFilesChanged(); });
+    refreshSplitScreenWatchPaths();
+
+    qCInfo(chiakiGui) << "Split-screen config directory:" << splitscreen_config_dir;
+}
+
+void QmlMainWindow::loadSplitScreenConfigFromDisk(bool applyModeChange)
+{
+    QString half_value = QStringLiteral("bottom");
+    QString custom_value;
+    QString mode_value;
+    bool mode_seen = false;
+
+    QFile file(splitscreen_conf_path);
+    if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        QTextStream in(&file);
+        while (!in.atEnd()) {
+            const QString line = in.readLine().trimmed();
+            if (line.isEmpty() || line.startsWith(QLatin1Char('#')) || line.startsWith(QLatin1Char(';')))
+                continue;
+            const int eq = line.indexOf(QLatin1Char('='));
+            if (eq <= 0)
+                continue;
+            const QString key = line.left(eq).trimmed().toLower();
+            const QString value = line.mid(eq + 1).trimmed();
+            if (key == QLatin1String("half")) {
+                half_value = value;
+            } else if (key == QLatin1String("custom_shader")) {
+                custom_value = value;
+            } else if (key == QLatin1String("mode")) {
+                mode_value = value.toLower();
+                mode_seen = true;
+            }
+        }
+    } else {
+        qCWarning(chiakiGui) << "Failed to open split-screen config" << splitscreen_conf_path;
+    }
+
+    bool half_top = false;
+    if (half_value.compare(QStringLiteral("top"), Qt::CaseInsensitive) == 0) {
+        half_top = true;
+    } else if (half_value.compare(QStringLiteral("bottom"), Qt::CaseInsensitive) != 0) {
+        qCWarning(chiakiGui) << "Invalid split-screen half in config:" << half_value
+                             << "(expected top or bottom; using bottom)";
+    }
+    split_half_top.storeRelease(half_top ? 1 : 0);
+
+    const QString custom_path = resolve_split_screen_path(splitscreen_config_dir, custom_value);
+    {
+        QMutexLocker locker(&split_custom_path_mutex);
+        split_custom_shader_path = custom_path;
+    }
+
+    if (split_last_conf_mode.isEmpty()) {
+        // First load in this process: remember the file's preset but do not
+        // apply it, so chiaki-ng always starts in Off for menu safety.
+        split_last_conf_mode = mode_seen ? mode_value : QStringLiteral("off");
+    } else if (mode_seen && mode_value != split_last_conf_mode) {
+        split_last_conf_mode = mode_value;
+        if (applyModeChange) {
+            SplitScreenMode parsed = SplitScreenMode::Off;
+            if (parse_split_screen_mode(mode_value, &parsed)) {
+                split_screen_mode.storeRelease(static_cast<int>(parsed));
+                qCInfo(chiakiGui) << "Split-screen mode switched by config:" << split_screen_mode_name(parsed);
+            } else {
+                qCWarning(chiakiGui) << "Invalid split-screen mode in config:" << mode_value;
+            }
+        }
+    }
+
+    splitscreen_reload_pending.storeRelease(1);
+}
+
+void QmlMainWindow::syncSplitScreenConfMode(const QString &mode_name)
+{
+    QStringList lines;
+    QFile file(splitscreen_conf_path);
+    if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        {
+            QTextStream in(&file);
+            while (!in.atEnd())
+                lines.append(in.readLine());
+        }
+        file.close();
+    }
+
+    bool replaced = false;
+    QStringList out;
+    for (const QString &line : lines) {
+        const QString trimmed = line.trimmed();
+        const int eq = trimmed.indexOf(QLatin1Char('='));
+        if (!trimmed.startsWith(QLatin1Char('#')) && !trimmed.startsWith(QLatin1Char(';')) &&
+            eq > 0 && trimmed.left(eq).trimmed().compare(QStringLiteral("mode"), Qt::CaseInsensitive) == 0) {
+            if (!replaced) {
+                out.append(QStringLiteral("mode=") + mode_name);
+                replaced = true;
+            }
+            continue;
+        }
+        out.append(line);
+    }
+    if (!replaced)
+        out.append(QStringLiteral("mode=") + mode_name);
+
+    const QString new_text = out.join(QLatin1Char('\n')) + QLatin1Char('\n');
+    if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        const QString old_text = QString::fromUtf8(file.readAll());
+        file.close();
+        if (old_text == new_text)
+            return;
+    }
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+        qCWarning(chiakiGui) << "Failed to write split-screen config" << splitscreen_conf_path;
+        return;
+    }
+    {
+        QTextStream out_stream(&file);
+        out_stream << new_text;
+    }
+    file.close();
+}
+
+void QmlMainWindow::refreshSplitScreenWatchPaths()
+{
+    if (!splitscreen_watcher)
+        return;
+
+    QStringList desired;
+    desired << splitscreen_config_dir << splitscreen_conf_path
+            << splitscreen_tetris_path << splitscreen_superview_path;
+    {
+        QMutexLocker locker(&split_custom_path_mutex);
+        if (!split_custom_shader_path.isEmpty())
+            desired << split_custom_shader_path;
+    }
+
+    const QStringList current = splitscreen_watcher->files() + splitscreen_watcher->directories();
+    for (const QString &path : current) {
+        if (!desired.contains(path)) {
+            splitscreen_watcher->removePath(path);
+        }
+    }
+    for (const QString &path : desired) {
+        if (!QFileInfo::exists(path))
+            continue;
+        if (splitscreen_watcher->files().contains(path) || splitscreen_watcher->directories().contains(path))
+            continue;
+        if (!splitscreen_watcher->addPath(path))
+            qCWarning(chiakiGui) << "Failed to watch split-screen path" << path;
+    }
+}
+
+void QmlMainWindow::onSplitScreenFilesChanged()
+{
+    loadSplitScreenConfigFromDisk(true);
+    refreshSplitScreenWatchPaths();
+    scheduleUpdate(true, UpdateRequestReason::Unknown);
+}
+
+void QmlMainWindow::cycleSplitScreenMode()
+{
+    const int mode_count = static_cast<int>(SplitScreenMode::SuperView) + 1;
+    const int current = split_screen_mode.loadAcquire();
+    const int next = (current + 1) % mode_count;
+    split_screen_mode.storeRelease(next);
+    const SplitScreenMode mode = static_cast<SplitScreenMode>(next);
+    split_last_conf_mode = split_screen_conf_mode_name(mode);
+    syncSplitScreenConfMode(split_last_conf_mode);
+    qCInfo(chiakiGui) << "Split-screen mode:" << split_screen_mode_name(mode);
+    scheduleUpdate(true, UpdateRequestReason::Unknown);
+}
+
+void QmlMainWindow::reloadSplitScreenFromDisk()
+{
+    qCInfo(chiakiGui) << "Reloading split-screen config and shaders from disk";
+    loadSplitScreenConfigFromDisk(true);
+    refreshSplitScreenWatchPaths();
+    scheduleUpdate(true, UpdateRequestReason::Unknown);
+}
+
+void QmlMainWindow::applyPendingSplitScreenReload()
+{
+    if (splitscreen_reload_pending.fetchAndStoreAcquire(0) == 0)
+        return;
+
+    pl_gpu gpu = placeboGpu();
+    if (!gpu) {
+        qCWarning(chiakiGui) << "Cannot reload split-screen shaders: libplacebo GPU is not ready";
+        return;
+    }
+
+    const bool half_top = split_half_top.loadAcquire() != 0;
+    QString custom_path;
+    {
+        QMutexLocker locker(&split_custom_path_mutex);
+        custom_path = split_custom_shader_path;
+    }
+
+    // Parse replacements first while the old hooks are still alive; then drop
+    // renderer passes that may reference the old hook pointers before freeing.
+    struct PendingHook {
+        const struct pl_hook *hook = nullptr;
+        QByteArray text;
+        bool loaded = false;
+        bool clear = false;
+    };
+
+    auto prepare = [&](const QString &path, const QString &label,
+                       const struct pl_hook *current, const QByteArray &current_text,
+                       bool clear_when_unavailable) -> PendingHook {
+        PendingHook result;
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            qCWarning(chiakiGui) << "Failed to open split-screen shader" << label << ":" << path;
+            if (clear_when_unavailable && current)
+                result.clear = true;
+            return result;
+        }
+        const QByteArray text = file.readAll();
+        if (text.trimmed().isEmpty()) {
+            qCWarning(chiakiGui) << "Split-screen shader is empty" << label << ":" << path;
+            if (clear_when_unavailable && current)
+                result.clear = true;
+            return result;
+        }
+        if (current && text == current_text) {
+            result.text = current_text;
+            return result; // unchanged, keep existing hook
+        }
+        const struct pl_hook *hook = pl_mpv_user_shader_parse(gpu, text.constData(), static_cast<size_t>(text.size()));
+        if (!hook) {
+            qCWarning(chiakiGui) << "Failed to parse split-screen shader" << label << ":" << path;
+            if (clear_when_unavailable && current)
+                result.clear = true;
+            return result;
+        }
+        qCDebug(chiakiGui) << "Loaded split-screen shader" << label << ":" << path;
+        result.hook = hook;
+        result.text = text;
+        result.loaded = true;
+        return result;
+    };
+
+    const PendingHook tetris = prepare(splitscreen_tetris_path, QStringLiteral("TetrisHUD"),
+                                       split_tetris_hook, split_tetris_loaded_text, false);
+    const PendingHook superview = prepare(splitscreen_superview_path, QStringLiteral("SuperView"),
+                                          split_superview_hook, split_superview_loaded_text, false);
+    PendingHook custom;
+    bool clear_custom = false;
+    if (custom_path.isEmpty()) {
+        clear_custom = split_custom_hook != nullptr;
+    } else {
+        custom = prepare(custom_path, QStringLiteral("custom"),
+                         split_custom_hook, split_custom_loaded_text, true);
+        if (custom.clear) {
+            qCWarning(chiakiGui) << "Custom split-screen shader unavailable, using default hook for active mode:"
+                                 << custom_path;
+            clear_custom = true;
+        }
+    }
+
+    const bool hooks_changed = tetris.loaded || superview.loaded || custom.loaded || clear_custom;
+    if (hooks_changed && placebo_renderer)
+        pl_renderer_flush_cache(placebo_renderer);
+
+    if (tetris.loaded) {
+        if (split_tetris_hook)
+            pl_mpv_user_shader_destroy(&split_tetris_hook);
+        split_tetris_hook = tetris.hook;
+        split_tetris_loaded_text = tetris.text;
+    }
+    if (superview.loaded) {
+        if (split_superview_hook)
+            pl_mpv_user_shader_destroy(&split_superview_hook);
+        split_superview_hook = superview.hook;
+        split_superview_loaded_text = superview.text;
+    }
+    if (clear_custom) {
+        if (split_custom_hook)
+            pl_mpv_user_shader_destroy(&split_custom_hook);
+        split_custom_hook = nullptr;
+        split_custom_loaded_text.clear();
+    } else if (custom.loaded) {
+        if (split_custom_hook)
+            pl_mpv_user_shader_destroy(&split_custom_hook);
+        split_custom_hook = custom.hook;
+        split_custom_loaded_text = custom.text;
+    }
+
+    set_hook_half_parameter(split_tetris_hook, half_top);
+    set_hook_half_parameter(split_superview_hook, half_top);
+    set_hook_half_parameter(split_custom_hook, half_top);
+    qCDebug(chiakiGui) << "Split-screen shaders reloaded (half:" << (half_top ? "top" : "bottom") << ")";
+}
+
 class RenderControl : public QQuickRenderControl
 {
 public:
@@ -2568,6 +3023,9 @@ QmlMainWindow::~QmlMainWindow()
         delete stats_overlay_widget;
         stats_overlay_widget = nullptr;
     }
+
+    delete splitscreen_watcher;
+    splitscreen_watcher = nullptr;
 
     drainRenderThread();
 
@@ -2684,6 +3142,9 @@ QmlMainWindow::~QmlMainWindow()
     pl_mpv_user_shader_destroy(&fsr_hook);
     pl_mpv_user_shader_destroy(&fsrcnnx_hook_8);
     pl_mpv_user_shader_destroy(&fsrcnnx_hook_16);
+    pl_mpv_user_shader_destroy(&split_tetris_hook);
+    pl_mpv_user_shader_destroy(&split_superview_hook);
+    pl_mpv_user_shader_destroy(&split_custom_hook);
     if (render_backend == RenderBackend::Vulkan) {
         pl_vulkan_destroy(&placebo_vulkan);
         pl_vk_inst_destroy(&placebo_vk_inst);
@@ -5328,6 +5789,7 @@ renderer_backend_ready:
     this->fsr_hook = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/FSR.glsl"));
     this->fsrcnnx_hook_8 = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/FSRCNNX_x2_8-0-4-1.glsl"));
     this->fsrcnnx_hook_16 = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/FSRCNNX_x2_16-0-4-1.glsl"));
+    initSplitScreenSupport();
 
 
     switch (settings->GetPlaceboPreset()) {
@@ -6673,6 +7135,10 @@ void QmlMainWindow::render()
     if (renderer_cache_flush_pending.fetchAndStoreRelaxed(0) && placebo_renderer)
         pl_renderer_flush_cache(placebo_renderer);
 
+    // Parse/reload external split-screen hooks only here on the render thread,
+    // before any pl_render_image* call can be using the previous hook pointers.
+    applyPendingSplitScreenReload();
+
     const struct pl_render_params *render_params = &pl_render_default_params;
     const PlaceboUpscaler configured_upscaler = settings->GetPlaceboUpscaler();
     switch (video_preset) {
@@ -7278,14 +7744,38 @@ void QmlMainWindow::render()
         return true;
     };
 
-    const struct pl_frame *hint_frame = nullptr;
-    for (int i = 0; i < frame_mix.num_frames; i++) {
-        if (frame_mix.timestamps[i] > 0.0f)
-            break;
-        hint_frame = frame_mix.frames[i];
+    const SplitScreenMode split_mode = static_cast<SplitScreenMode>(split_screen_mode.loadAcquire());
+    const bool split_half_is_top = split_half_top.loadAcquire() != 0;
+    struct pl_frame_mix render_frame_mix = frame_mix;
+    std::vector<pl_frame> split_frame_copies;
+    std::vector<const struct pl_frame *> split_frame_ptrs;
+    if (split_mode == SplitScreenMode::HalfCrop && frame_mix.num_frames > 0) {
+        // Never mutate the queued frames' own crop (they may be reused across
+        // renders); work on per-render copies that live through the render call.
+        const size_t frame_count = static_cast<size_t>(frame_mix.num_frames);
+        split_frame_copies.resize(frame_count);
+        split_frame_ptrs.resize(frame_count);
+        for (size_t i = 0; i < frame_count; i++) {
+            const struct pl_frame *src_frame = frame_mix.frames[i];
+            if (src_frame && src_frame->num_planes > 0) {
+                split_frame_copies[i] = *src_frame;
+                split_frame_copies[i].crop = crop_rect_to_split_half(src_frame->crop, split_half_is_top);
+                split_frame_ptrs[i] = &split_frame_copies[i];
+            } else {
+                split_frame_ptrs[i] = src_frame;
+            }
+        }
+        render_frame_mix.frames = split_frame_ptrs.data();
     }
-    if (!hint_frame && frame_mix.num_frames)
-        hint_frame = frame_mix.frames[0];
+
+    const struct pl_frame *hint_frame = nullptr;
+    for (int i = 0; i < render_frame_mix.num_frames; i++) {
+        if (render_frame_mix.timestamps[i] > 0.0f)
+            break;
+        hint_frame = render_frame_mix.frames[i];
+    }
+    if (!hint_frame && render_frame_mix.num_frames)
+        hint_frame = render_frame_mix.frames[0];
     struct pl_color_space hint = hint_frame ? hint_frame->color : pl_color_space{};
     // libplacebo API 361 and later read a hint with unknown primaries and transfer as a request for
     // VK_COLOR_SPACE_PASS_THROUGH_EXT, and switching MoltenVK's swapchain to it waits forever for the
@@ -7539,10 +8029,32 @@ void QmlMainWindow::render()
                                                fsr_hook, fsrcnnx_hook_8, fsrcnnx_hook_16);
         }
     }
-    const struct pl_hook *active_hooks[] = {fsrcnnx_hook};
-    if (fsrcnnx_hook) {
+    const struct pl_hook *split_hook = nullptr;
+    switch (split_mode) {
+    case SplitScreenMode::TetrisHUD:
+        split_hook = split_custom_hook ? split_custom_hook : split_tetris_hook;
+        break;
+    case SplitScreenMode::SuperView:
+        split_hook = split_custom_hook ? split_custom_hook : split_superview_hook;
+        break;
+    case SplitScreenMode::Off:
+    case SplitScreenMode::HalfCrop:
+    default:
+        break;
+    }
+
+    const struct pl_hook *active_hooks[2] = { nullptr, nullptr };
+    int active_hook_count = 0;
+    if (fsrcnnx_hook)
+        active_hooks[active_hook_count++] = fsrcnnx_hook;
+    if (split_hook)
+        active_hooks[active_hook_count++] = split_hook;
+    if (active_hook_count > 0) {
         params.hooks = active_hooks;
-        params.num_hooks = 1;
+        params.num_hooks = active_hook_count;
+    }
+
+    if (fsrcnnx_hook) {
         switch (video_preset) {
         case VideoPreset::HighQualitySpatial:
             if (fsrcnnx_hook == fsr_hook)
@@ -7577,8 +8089,8 @@ void QmlMainWindow::render()
         }
     }
 
-    for (int i = 0; i < frame_mix.num_frames; i++) {
-        const struct pl_frame *mix_frame = frame_mix.frames[i];
+    for (int i = 0; i < render_frame_mix.num_frames; i++) {
+        const struct pl_frame *mix_frame = render_frame_mix.frames[i];
         if (!mix_frame || mix_frame->num_planes <= 0) {
             qCWarning(chiakiGui) << "Frame mix contains an invalid frame, skipping render";
             if (placebo_reset_pending.loadAcquire() == 0)
@@ -7615,8 +8127,8 @@ void QmlMainWindow::render()
     if (render_call_begin_us >= render_setup_begin_us)
         logRenderSetupStats(render_call_begin_us, render_call_begin_us - render_setup_begin_us);
     if (!(bypass_frame_queue
-        ? pl_render_image(placebo_renderer, &direct_render_frame, &target_frame, &params)
-        : pl_render_image_mix(placebo_renderer, &frame_mix, &target_frame, &params)))
+        ? pl_render_image(placebo_renderer, render_frame_mix.frames[0], &target_frame, &params)
+        : pl_render_image_mix(placebo_renderer, &render_frame_mix, &target_frame, &params)))
     {
         qCWarning(chiakiGui) << "Failed to render Placebo frame!";
         close_started_frame(false);
@@ -7666,6 +8178,12 @@ bool QmlMainWindow::handleShortcut(QKeyEvent *event)
         return false;
 
     switch (event->key()) {
+    case Qt::Key_B:
+        cycleSplitScreenMode();
+        return true;
+    case Qt::Key_R:
+        reloadSplitScreenFromDisk();
+        return true;
     case Qt::Key_S:
         if (has_video)
             setVideoMode(videoMode() == VideoMode::Stretch ? VideoMode::Normal : VideoMode::Stretch);
