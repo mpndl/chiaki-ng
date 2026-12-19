@@ -56,6 +56,9 @@ class QmlSettings : public QObject
     Q_PROPERTY(int bitrateRemotePS5 READ bitrateRemotePS5 WRITE setBitrateRemotePS5 NOTIFY bitrateRemotePS5Changed)
     Q_PROPERTY(int codecLocalPS5 READ codecLocalPS5 WRITE setCodecLocalPS5 NOTIFY codecLocalPS5Changed)
     Q_PROPERTY(int codecRemotePS5 READ codecRemotePS5 WRITE setCodecRemotePS5 NOTIFY codecRemotePS5Changed)
+    Q_PROPERTY(bool homePresetActive READ homePresetActive NOTIFY qualityPresetStateChanged)
+    Q_PROPERTY(bool remoteBalancedPresetActive READ remoteBalancedPresetActive NOTIFY qualityPresetStateChanged)
+    Q_PROPERTY(bool busyWifiPresetActive READ busyWifiPresetActive NOTIFY qualityPresetStateChanged)
     Q_PROPERTY(int audioBufferSize READ audioBufferSize WRITE setAudioBufferSize NOTIFY audioBufferSizeChanged)
     Q_PROPERTY(int audioVolume READ audioVolume WRITE setAudioVolume NOTIFY audioVolumeChanged)
     Q_PROPERTY(QString audioInDevice READ audioInDevice WRITE setAudioInDevice NOTIFY audioInDeviceChanged)
@@ -324,6 +327,11 @@ public:
     void setCodecLocalPS5(int codec);
     int codecRemotePS5() const;
     void setCodecRemotePS5(int codec);
+
+    bool homePresetActive() const;
+    bool remoteBalancedPresetActive() const;
+    bool busyWifiPresetActive() const;
+    Q_INVOKABLE void refreshQualityPresetState();
 
     int audioBufferSize() const;
     void setAudioBufferSize(int size);
@@ -659,7 +667,8 @@ public:
     Q_INVOKABLE bool applyQualityPreset(const QString &preset);
 
 signals:
-    void qualityPresetApplied(const QString &name);
+    void qualityPresetApplied(const QString &message);
+    void qualityPresetStateChanged();
     void resolutionLocalPS4Changed();
     void resolutionRemotePS4Changed();
     void resolutionLocalPS5Changed();

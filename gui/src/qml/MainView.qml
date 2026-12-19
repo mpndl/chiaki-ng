@@ -10,6 +10,7 @@ Pane {
     id: consolePane
     StackView.onActivated: {
         forceActiveFocus(Qt.TabFocusReason);
+        Chiaki.settings.refreshQualityPresetState();
         if(!Chiaki.autoConnect && !root.initialAsk && !Chiaki.window.directStream)
         {
             root.initialAsk = true;
@@ -183,48 +184,62 @@ Pane {
             left: parent.left
             right: parent.right
         }
-        height: 64
+        height: 96
         color: Qt.rgba(0, 0, 0, 0.18)
+        clip: true
 
         RowLayout {
             anchors {
                 fill: parent
+                topMargin: 12
+                bottomMargin: 12
                 leftMargin: 20
                 rightMargin: 20
             }
             spacing: 12
 
             Label {
+                Layout.alignment: Qt.AlignVCenter
                 text: qsTr("Quality presets (PS5):")
                 font.bold: true
                 font.pixelSize: 16
             }
 
-            Button {
+            QualityPresetButton {
                 id: homeQualityPreset
-                text: qsTr("Home (Local)\n1080p60 · 50 Mbps · H.265")
-                focusPolicy: Qt.NoFocus
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 230
+                Layout.minimumWidth: 190
+                title: qsTr("Home (Local)")
+                specText: qsTr("1080p60 · 50 Mbps · H.265")
+                active: Chiaki.settings.homePresetActive
                 onClicked: Chiaki.settings.applyQualityPreset("home")
-                Material.roundedScale: Material.SmallScale
             }
 
-            Button {
+            QualityPresetButton {
                 id: remoteQualityPreset
-                text: qsTr("Remote Balanced (Remote)\n1080p60 · 20 Mbps · H.265")
-                focusPolicy: Qt.NoFocus
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 230
+                Layout.minimumWidth: 190
+                title: qsTr("Remote Balanced (Remote)")
+                specText: qsTr("1080p60 · 20 Mbps · H.265")
+                active: Chiaki.settings.remoteBalancedPresetActive
                 onClicked: Chiaki.settings.applyQualityPreset("remote_balanced")
-                Material.roundedScale: Material.SmallScale
             }
 
-            Button {
+            QualityPresetButton {
                 id: busyWifiQualityPreset
-                text: qsTr("Busy Wi-Fi (Remote)\n720p60 · 12 Mbps · H.265")
-                focusPolicy: Qt.NoFocus
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 230
+                Layout.minimumWidth: 190
+                title: qsTr("Busy Wi-Fi (Remote)")
+                specText: qsTr("720p60 · 12 Mbps · H.265")
+                active: Chiaki.settings.busyWifiPresetActive
                 onClicked: Chiaki.settings.applyQualityPreset("busy_wifi")
-                Material.roundedScale: Material.SmallScale
             }
-
-            Item { Layout.fillWidth: true }
         }
     }
 
@@ -233,6 +248,7 @@ Pane {
         keyNavigationWraps: true
         anchors {
             top: qualityPresetBar.bottom
+            topMargin: 8
             left: parent.left
             right: parent.right
             bottom: parent.bottom

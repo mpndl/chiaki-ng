@@ -412,6 +412,7 @@ class Settings : public QObject
 		void SetSplitCropFill(bool fill) { settings.setValue("settings/split_crop_fill", fill); }
 		QList<SplitCropPreset> GetSplitCropPresets() const;
 		void SetSplitCropPresets(const QList<SplitCropPreset> &presets);
+		static QList<SplitCropPreset> GetStarterSplitCropPresets();
 
 		// Native libplacebo color adjustment controls
 		float GetColorBrightness() const;

@@ -341,6 +341,11 @@ static QList<SplitCropPreset> defaultSplitCropPresets()
 	};
 }
 
+QList<SplitCropPreset> Settings::GetStarterSplitCropPresets()
+{
+	return defaultSplitCropPresets();
+}
+
 static void InitializeSplitCropPresets(QSettings *settings)
 {
 	if(!settings || settings->contains(split_crop_presets_key))
@@ -368,6 +373,21 @@ static void InitializeSplitCropPresets(QSettings *settings)
 		const bool fill = has_legacy_fill &&
 			settings->value(QStringLiteral("settings/split_crop_fill")).toBool();
 		presets.append({ QStringLiteral("Saved Region"), clampSplitCropRect(rect), fill });
+		// Keep the migrated legacy region and seed any starter presets that are missing.
+		for(const auto &starter : defaultSplitCropPresets())
+		{
+			bool exists = false;
+			for(const auto &existing : std::as_const(presets))
+			{
+				if(existing.name.compare(starter.name, Qt::CaseInsensitive) == 0)
+				{
+					exists = true;
+					break;
+				}
+			}
+			if(!exists)
+				presets.append(starter);
+		}
 	}
 	else
 	{

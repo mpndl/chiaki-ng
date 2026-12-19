@@ -324,9 +324,9 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
             window,
             &QmlMainWindow::updateVulkanDeferredSwap,
             Qt::QueuedConnection);
-    connect(settings_qml, &QmlSettings::qualityPresetApplied, this, [this](const QString &) {
-        if (this->window)
-            this->window->showToast(tr("Profile updated"));
+    connect(settings_qml, &QmlSettings::qualityPresetApplied, this, [this](const QString &message) {
+        if (this->window && !message.isEmpty())
+            this->window->showToast(message);
     });
     connect(settings_qml, &QmlSettings::autoReconnectEnabledChanged, this, [this]() {
         if (!this->settings->GetAutoReconnectEnabled() && auto_reconnect_active)

@@ -4,6 +4,7 @@
     <file>Main.qml</file>
     <file>ToastOverlay.qml</file>
     <file>ColorControls.qml</file>
+    <file>QualityPresetButton.qml</file>
     <file>MainView.qml</file>
     <file>StreamView.qml</file>
     <file>StreamMenuWindow.qml</file>

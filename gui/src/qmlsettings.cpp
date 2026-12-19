@@ -272,6 +272,7 @@ void QmlSettings::setResolutionLocalPS5(int resolution)
 {
     settings->SetResolutionLocalPS5(static_cast<ChiakiVideoResolutionPreset>(resolution));
     emit resolutionLocalPS5Changed();
+    emit qualityPresetStateChanged();
 }
 
 int QmlSettings::resolutionRemotePS5() const
@@ -283,6 +284,7 @@ void QmlSettings::setResolutionRemotePS5(int resolution)
 {
     settings->SetResolutionRemotePS5(static_cast<ChiakiVideoResolutionPreset>(resolution));
     emit resolutionRemotePS5Changed();
+    emit qualityPresetStateChanged();
 }
 
 int QmlSettings::disconnectAction() const
@@ -497,6 +499,7 @@ void QmlSettings::setFpsLocalPS5(int fps)
 {
     settings->SetFPSLocalPS5(static_cast<ChiakiVideoFPSPreset>(fps));
     emit fpsLocalPS5Changed();
+    emit qualityPresetStateChanged();
 }
 
 int QmlSettings::fpsRemotePS5() const
@@ -508,6 +511,7 @@ void QmlSettings::setFpsRemotePS5(int fps)
 {
     settings->SetFPSRemotePS5(static_cast<ChiakiVideoFPSPreset>(fps));
     emit fpsRemotePS5Changed();
+    emit qualityPresetStateChanged();
 }
 
 int QmlSettings::bitrateLocalPS4() const
@@ -541,6 +545,7 @@ void QmlSettings::setBitrateLocalPS5(int bitrate)
 {
     settings->SetBitrateLocalPS5(bitrate);
     emit bitrateLocalPS5Changed();
+    emit qualityPresetStateChanged();
 }
 
 int QmlSettings::bitrateRemotePS5() const
@@ -552,6 +557,7 @@ void QmlSettings::setBitrateRemotePS5(int bitrate)
 {
     settings->SetBitrateRemotePS5(bitrate);
     emit bitrateRemotePS5Changed();
+    emit qualityPresetStateChanged();
 }
 
 int QmlSettings::codecLocalPS5() const
@@ -563,6 +569,7 @@ void QmlSettings::setCodecLocalPS5(int codec)
 {
     settings->SetCodecLocalPS5(static_cast<ChiakiCodec>(codec));
     emit codecLocalPS5Changed();
+    emit qualityPresetStateChanged();
 }
 
 int QmlSettings::codecRemotePS5() const
@@ -574,6 +581,39 @@ void QmlSettings::setCodecRemotePS5(int codec)
 {
     settings->SetCodecRemotePS5(static_cast<ChiakiCodec>(codec));
     emit codecRemotePS5Changed();
+    emit qualityPresetStateChanged();
+}
+
+bool QmlSettings::homePresetActive() const
+{
+    return settings &&
+        settings->GetResolutionLocalPS5() == CHIAKI_VIDEO_RESOLUTION_PRESET_1080p &&
+        settings->GetFPSLocalPS5() == CHIAKI_VIDEO_FPS_PRESET_60 &&
+        settings->GetBitrateLocalPS5() == 50000u &&
+        settings->GetCodecLocalPS5() == CHIAKI_CODEC_H265;
+}
+
+bool QmlSettings::remoteBalancedPresetActive() const
+{
+    return settings &&
+        settings->GetResolutionRemotePS5() == CHIAKI_VIDEO_RESOLUTION_PRESET_1080p &&
+        settings->GetFPSRemotePS5() == CHIAKI_VIDEO_FPS_PRESET_60 &&
+        settings->GetBitrateRemotePS5() == 20000u &&
+        settings->GetCodecRemotePS5() == CHIAKI_CODEC_H265;
+}
+
+bool QmlSettings::busyWifiPresetActive() const
+{
+    return settings &&
+        settings->GetResolutionRemotePS5() == CHIAKI_VIDEO_RESOLUTION_PRESET_720p &&
+        settings->GetFPSRemotePS5() == CHIAKI_VIDEO_FPS_PRESET_60 &&
+        settings->GetBitrateRemotePS5() == 12000u &&
+        settings->GetCodecRemotePS5() == CHIAKI_CODEC_H265;
+}
+
+void QmlSettings::refreshQualityPresetState()
+{
+    emit qualityPresetStateChanged();
 }
 
 int QmlSettings::displayTargetContrast() const
@@ -782,6 +822,7 @@ void QmlSettings::setRendererBackend(int backend)
 
     settings->SetRenderBackend(next_backend);
     emit rendererBackendChanged();
+    emit qualityPresetStateChanged();
 }
 
 bool QmlSettings::restartApplication()
@@ -2023,10 +2064,14 @@ bool QmlSettings::applyQualityPreset(const QString &preset)
         emit bitrateRemotePS5Changed();
     }
     settings->Sync();
+    emit qualityPresetStateChanged();
 
-    const QString name = home ? QStringLiteral("Home")
-        : (remote_balanced ? QStringLiteral("Remote Balanced") : QStringLiteral("Busy Wi-Fi"));
-    emit qualityPresetApplied(name);
+    const QString message = home
+        ? tr("Home (Local) active: 1080p60 · 50 Mbps · H.265")
+        : (remote_balanced
+               ? tr("Remote Balanced (Remote) active: 1080p60 · 20 Mbps · H.265")
+               : tr("Busy Wi-Fi (Remote) active: 720p60 · 12 Mbps · H.265"));
+    emit qualityPresetApplied(message);
     return true;
 }
 
@@ -2128,6 +2173,7 @@ void QmlSettings::refreshAllKeys()
     emit bitrateRemotePS5Changed();
     emit codecLocalPS5Changed();
     emit codecRemotePS5Changed();
+    emit qualityPresetStateChanged();
     emit audioBufferSizeChanged();
     emit audioVolumeChanged();
     emit audioOutDeviceChanged();

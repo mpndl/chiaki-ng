@@ -3258,6 +3258,37 @@ bool QmlMainWindow::deleteSplitCropPreset(int index)
     return true;
 }
 
+int QmlMainWindow::restoreStarterSplitCropPresets()
+{
+    if (!settings)
+        return 0;
+    QList<SplitCropPreset> presets = settings->GetSplitCropPresets();
+    const QList<SplitCropPreset> starters = Settings::GetStarterSplitCropPresets();
+    int added = 0;
+    for (const SplitCropPreset &starter : starters) {
+        bool exists = false;
+        for (const SplitCropPreset &preset : presets) {
+            if (preset.name.compare(starter.name, Qt::CaseInsensitive) == 0) {
+                exists = true;
+                break;
+            }
+        }
+        if (!exists) {
+            presets.append(starter);
+            added++;
+        }
+    }
+    if (added == 0) {
+        showToast(tr("Starter split presets are already present"));
+        return 0;
+    }
+    settings->SetSplitCropPresets(presets);
+    settings->Sync();
+    emit splitCropPresetsChanged();
+    showToast(tr("Restored %1 starter split preset(s)").arg(added));
+    return added;
+}
+
 void QmlMainWindow::cycleSplitCropPreset()
 {
     if (!settings)

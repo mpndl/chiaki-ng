@@ -148,6 +148,7 @@ public:
     Q_INVOKABLE bool updateSplitCropPreset(int index, qreal x, qreal y, qreal width, qreal height, bool fill);
     Q_INVOKABLE bool renameSplitCropPreset(int index, const QString &name);
     Q_INVOKABLE bool deleteSplitCropPreset(int index);
+    Q_INVOKABLE int restoreStarterSplitCropPresets();
     Q_INVOKABLE void cycleSplitCropPreset();
     bool splitPeekActive() const;
     void setSplitPeekActive(bool active);

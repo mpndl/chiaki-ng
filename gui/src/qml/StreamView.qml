@@ -44,6 +44,7 @@ Item {
     property real pickerDragStartY: 0
     property bool pickerFill: false
     property int splitPickerPresetIndex: -1
+    property string splitPresetEditMode: ""
     readonly property var splitPickerPresets: [
         { label: qsTr("Top Half"), x: 0.0, y: 0.0, width: 1.0, height: 0.5 },
         { label: qsTr("Bottom Half"), x: 0.0, y: 0.5, width: 1.0, height: 0.5 },
@@ -168,6 +169,7 @@ Item {
         splitPickerPresetIndex = index;
         applyPickerPreset(p.x, p.y, p.w, p.h);
         pickerFill = p.fill;
+        splitPresetEditMode = "";
         splitPresetNameField.text = p.name;
         Chiaki.window.applySplitCropPreset(index);
     }
@@ -186,6 +188,8 @@ Item {
         if (index >= 0) {
             splitPickerPresetIndex = index;
             splitPresetNameField.text = name;
+            splitPresetEditMode = "";
+            splitPickerOverlay.forceActiveFocus(Qt.TabFocusReason);
         }
     }
 
@@ -207,7 +211,10 @@ Item {
             splitPresetNameField.forceActiveFocus(Qt.TabFocusReason);
             return;
         }
-        Chiaki.window.renameSplitCropPreset(splitPickerPresetIndex, name);
+        if (Chiaki.window.renameSplitCropPreset(splitPickerPresetIndex, name)) {
+            splitPresetEditMode = "";
+            splitPickerOverlay.forceActiveFocus(Qt.TabFocusReason);
+        }
     }
 
     function deleteSelectedSplitPreset() {
@@ -217,7 +224,47 @@ Item {
         if (Chiaki.window.deleteSplitCropPreset(index)) {
             splitPickerPresetIndex = -1;
             splitPresetNameField.text = "";
+            splitPresetEditMode = "";
         }
+    }
+
+    function beginSaveNewSplitPreset() {
+        splitPresetEditMode = "save_new";
+        splitPresetNameField.text = "";
+        splitPresetNameField.forceActiveFocus(Qt.TabFocusReason);
+    }
+
+    function beginRenameSplitPreset() {
+        if (splitPickerPresetIndex < 0)
+            return;
+        const presets = Chiaki.window.splitCropPresets;
+        if (splitPickerPresetIndex >= presets.length)
+            return;
+        splitPresetEditMode = "rename";
+        splitPresetNameField.text = presets[splitPickerPresetIndex].name;
+        splitPresetNameField.forceActiveFocus(Qt.TabFocusReason);
+    }
+
+    function commitSplitPresetEdit() {
+        if (splitPresetEditMode === "save_new")
+            saveNewSplitPreset();
+        else if (splitPresetEditMode === "rename")
+            renameSelectedSplitPreset();
+    }
+
+    function cancelSplitPresetEdit() {
+        splitPresetEditMode = "";
+        const presets = Chiaki.window.splitCropPresets;
+        if (splitPickerPresetIndex >= 0 && splitPickerPresetIndex < presets.length)
+            splitPresetNameField.text = presets[splitPickerPresetIndex].name;
+        else
+            splitPresetNameField.text = "";
+        splitPickerOverlay.forceActiveFocus(Qt.TabFocusReason);
+    }
+
+    function restoreStarterPresets() {
+        splitPresetEditMode = "";
+        Chiaki.window.restoreStarterSplitCropPresets();
     }
 
     function openSplitPicker() {
@@ -250,6 +297,7 @@ Item {
             pickerHeight = nr.height;
             pickerFill = Chiaki.window.splitCropFill;
             pickerDragging = false;
+            splitPresetEditMode = "";
             splitPickerPresetIndex = findMatchingSplitPreset(nr.x, nr.y,
                                                             nr.width, nr.height,
                                                             pickerFill);
@@ -264,6 +312,7 @@ Item {
         } else if (splitPickerGrabbed) {
             splitPickerGrabbed = false;
             pickerDragging = false;
+            splitPickerPresetEditMode = "";
             splitPickerPresetIndex = -1;
             view.releaseInput();
         }
@@ -1603,22 +1652,6 @@ Item {
                     Layout.fillWidth: true
                     spacing: 8
 
-                    TextField {
-                        id: splitPresetNameField
-                        Layout.preferredWidth: 260
-                        implicitHeight: 32
-                        placeholderText: qsTr("Preset name")
-                        selectByMouse: true
-                        Keys.onEscapePressed: (event) => {
-                            view.closeSplitPicker(false);
-                            event.accepted = true;
-                        }
-                        Keys.onReturnPressed: (event) => {
-                            event.accepted = true;
-                            view.saveNewSplitPreset();
-                        }
-                    }
-
                     Button {
                         text: qsTr("Save New")
                         focusPolicy: Qt.NoFocus
@@ -1628,7 +1661,7 @@ Item {
                         leftPadding: 10
                         rightPadding: 10
                         font.pixelSize: 13
-                        onClicked: view.saveNewSplitPreset()
+                        onClicked: view.beginSaveNewSplitPreset()
                     }
 
                     Button {
@@ -1654,7 +1687,7 @@ Item {
                         leftPadding: 10
                         rightPadding: 10
                         font.pixelSize: 13
-                        onClicked: view.renameSelectedSplitPreset()
+                        onClicked: view.beginRenameSplitPreset()
                     }
 
                     Button {
@@ -1669,6 +1702,87 @@ Item {
                         font.pixelSize: 13
                         onClicked: view.deleteSelectedSplitPreset()
                     }
+
+                    Button {
+                        text: qsTr("Restore Starter Presets")
+                        focusPolicy: Qt.NoFocus
+                        implicitHeight: 30
+                        topPadding: 5
+                        bottomPadding: 5
+                        leftPadding: 10
+                        rightPadding: 10
+                        font.pixelSize: 13
+                        onClicked: view.restoreStarterPresets()
+                    }
+
+                    Item { Layout.fillWidth: true }
+                }
+
+                RowLayout {
+                    id: splitPresetEditRow
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: visible ? 42 : 0
+                    Layout.topMargin: visible ? 4 : 0
+                    visible: view.splitPresetEditMode !== ""
+                    spacing: 8
+                    onVisibleChanged: {
+                        if (visible)
+                            splitPresetNameField.forceActiveFocus(Qt.TabFocusReason);
+                    }
+
+                    Label {
+                        text: view.splitPresetEditMode === "save_new"
+                            ? qsTr("New preset name:")
+                            : qsTr("Rename preset:")
+                        color: "white"
+                        font.bold: true
+                        font.pixelSize: 13
+                    }
+
+                    TextField {
+                        id: splitPresetNameField
+                        Layout.preferredWidth: 280
+                        Layout.preferredHeight: 34
+                        placeholderText: qsTr("Preset name")
+                        selectByMouse: true
+                        Keys.onEscapePressed: (event) => {
+                            event.accepted = true;
+                            view.cancelSplitPresetEdit();
+                        }
+                        Keys.onReturnPressed: (event) => {
+                            event.accepted = true;
+                            view.commitSplitPresetEdit();
+                        }
+                    }
+
+                    Button {
+                        text: view.splitPresetEditMode === "save_new"
+                            ? qsTr("Save")
+                            : qsTr("Apply Rename")
+                        focusPolicy: Qt.NoFocus
+                        implicitHeight: 30
+                        topPadding: 5
+                        bottomPadding: 5
+                        leftPadding: 12
+                        rightPadding: 12
+                        font.pixelSize: 13
+                        Material.background: Material.accent
+                        onClicked: view.commitSplitPresetEdit()
+                    }
+
+                    Button {
+                        text: qsTr("Cancel")
+                        focusPolicy: Qt.NoFocus
+                        implicitHeight: 30
+                        topPadding: 5
+                        bottomPadding: 5
+                        leftPadding: 10
+                        rightPadding: 10
+                        font.pixelSize: 13
+                        onClicked: view.cancelSplitPresetEdit()
+                    }
+
+                    Item { Layout.fillWidth: true }
                 }
             }
         }
