@@ -484,6 +484,23 @@ DialogView {
 
                         Label {
                             Layout.alignment: Qt.AlignRight
+                            text: qsTr("Brother-Safe Disconnect:")
+                        }
+
+                        C.CheckBox {
+                            id: brotherSafeDisconnect
+                            text: qsTr("Default to No and require explicit confirmation for Sleep")
+                            checked: Chiaki.settings.brotherSafeDisconnect
+                            onToggled: Chiaki.settings.brotherSafeDisconnect = checked
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("(Checked)")
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
                             text: qsTr("Action On Suspend:")
                         }
 
@@ -497,6 +514,23 @@ DialogView {
                         Label {
                             Layout.alignment: Qt.AlignRight
                             text: qsTr("(Do Nothing)")
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("Auto-Reconnect After Unexpected Drop:")
+                        }
+
+                        C.CheckBox {
+                            id: autoReconnectEnabled
+                            text: qsTr("Retry up to 5 times (2s, 4s, 6s, 10s, 15s); Cancel/Esc stops")
+                            checked: Chiaki.settings.autoReconnectEnabled
+                            onToggled: Chiaki.settings.autoReconnectEnabled = checked
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("(Checked)")
                         }
 
                         Label {
@@ -1094,6 +1128,51 @@ DialogView {
                         columns: 3
                         rowSpacing: 10
                         columnSpacing: 20
+
+                        ColumnLayout {
+                            Layout.columnSpan: 3
+                            Layout.alignment: Qt.AlignHCenter
+                            spacing: 6
+
+                            RowLayout {
+                                Layout.alignment: Qt.AlignHCenter
+                                spacing: 12
+
+                                Label {
+                                    Layout.alignment: Qt.AlignRight
+                                    text: qsTr("PS5 Quality Presets:")
+                                    font.bold: true
+                                }
+
+                                Button {
+                                    text: qsTr("Home (Local)\n1080p60 · 50 Mbps · H.265")
+                                    focusPolicy: Qt.NoFocus
+                                    onClicked: Chiaki.settings.applyQualityPreset("home")
+                                    Material.roundedScale: Material.SmallScale
+                                }
+
+                                Button {
+                                    text: qsTr("Remote Balanced (Remote)\n1080p60 · 20 Mbps · H.265")
+                                    focusPolicy: Qt.NoFocus
+                                    onClicked: Chiaki.settings.applyQualityPreset("remote_balanced")
+                                    Material.roundedScale: Material.SmallScale
+                                }
+
+                                Button {
+                                    text: qsTr("Busy Wi-Fi (Remote)\n720p60 · 12 Mbps · H.265")
+                                    focusPolicy: Qt.NoFocus
+                                    onClicked: Chiaki.settings.applyQualityPreset("busy_wifi")
+                                    Material.roundedScale: Material.SmallScale
+                                }
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: qsTr("Home updates Local; Remote Balanced and Busy Wi-Fi update Remote only (Local is not overwritten).")
+                                font.pixelSize: 13
+                                opacity: 0.75
+                            }
+                        }
 
                         Label {
                             Layout.alignment: Qt.AlignRight
@@ -1837,9 +1916,24 @@ DialogView {
                         }
 
                         C.CheckBox {
-                            lastInFocusChain: true
                             checked: Chiaki.settings.showStreamStats
                             onToggled: Chiaki.settings.showStreamStats = !Chiaki.settings.showStreamStats
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("(Unchecked)")
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("Compact Stats Pill (Ctrl+Shift+S)")
+                        }
+
+                        C.CheckBox {
+                            lastInFocusChain: true
+                            checked: Chiaki.settings.compactStatsEnabled
+                            onToggled: Chiaki.settings.compactStatsEnabled = checked
                         }
 
                         Label {
@@ -2569,6 +2663,21 @@ DialogView {
                             Layout.alignment: Qt.AlignHCenter
                             Label {
                                 Layout.alignment: Qt.AlignRight
+                                text: qsTr("Stream Menu Shortcut:")
+                            }
+                            C.CheckBox {
+                                id: disableControllerStreamMenuShortcut
+                                text: qsTr("Disable Controller Stream Menu Shortcut (Ctrl+O Only)")
+                                checked: Chiaki.settings.disableControllerStreamMenuShortcut
+                                onToggled: Chiaki.settings.disableControllerStreamMenuShortcut = checked
+                            }
+                        }
+
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
                                 text: qsTr("Background Controller Events:")
                             }
                             C.CheckBox {
@@ -2814,7 +2923,6 @@ DialogView {
                                 stepSize: 0.1
                                 value: Chiaki.settings.hapticOverride
                                 onMoved: Chiaki.settings.hapticOverride = value;
-                                lastInFocusChain: true
                                 Label {
                                     anchors {
                                         left: parent.right
@@ -2834,6 +2942,151 @@ DialogView {
                                 Layout.alignment: Qt.AlignRight
                                 Layout.leftMargin: 250
                                 text: qsTr("(console setting)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Mouse-to-Stick (Experimental):")
+                            }
+
+                            C.CheckBox {
+                                id: mouseToStickEnabled
+                                text: qsTr("Enable mouse-to-right-stick (Ctrl+Shift+K captures; LMB=R2, RMB=L2)")
+                                checked: Chiaki.settings.mouseToStickEnabled
+                                onToggled: Chiaki.settings.mouseToStickEnabled = checked
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Mouse-to-Stick Sensitivity:")
+                            }
+
+                            C.Slider {
+                                id: mouseToStickSensitivity
+                                Layout.preferredWidth: 250
+                                from: 0.1
+                                to: 5.0
+                                stepSize: 0.05
+                                value: Chiaki.settings.mouseToStickSensitivity
+                                onMoved: Chiaki.settings.mouseToStickSensitivity = value
+                                Label {
+                                    anchors {
+                                        left: parent.right
+                                        verticalCenter: parent.verticalCenter
+                                        leftMargin: 10
+                                    }
+                                    text: parent.value.toFixed(2) + qsTr("x")
+                                }
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                Layout.leftMargin: 100
+                                text: qsTr("(1.00x)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Mouse-to-Stick Anti-Deadzone:")
+                            }
+
+                            C.Slider {
+                                id: mouseToStickDeadzone
+                                Layout.preferredWidth: 250
+                                from: 0.00
+                                to: 0.40
+                                stepSize: 0.01
+                                value: Chiaki.settings.mouseToStickDeadzone
+                                onMoved: Chiaki.settings.mouseToStickDeadzone = value
+                                Label {
+                                    anchors {
+                                        left: parent.right
+                                        verticalCenter: parent.verticalCenter
+                                        leftMargin: 10
+                                    }
+                                    text: parent.value.toFixed(2)
+                                }
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                Layout.leftMargin: 100
+                                text: qsTr("(0.12)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Mouse-to-Stick Smoothing:")
+                            }
+
+                            C.Slider {
+                                id: mouseToStickSmoothing
+                                Layout.preferredWidth: 250
+                                from: 0.00
+                                to: 0.80
+                                stepSize: 0.01
+                                value: Chiaki.settings.mouseToStickSmoothing
+                                onMoved: Chiaki.settings.mouseToStickSmoothing = value
+                                Label {
+                                    anchors {
+                                        left: parent.right
+                                        verticalCenter: parent.verticalCenter
+                                        leftMargin: 10
+                                    }
+                                    text: parent.value.toFixed(2)
+                                }
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                Layout.leftMargin: 100
+                                text: qsTr("(0.15)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Mouse-to-Stick Invert Y:")
+                            }
+
+                            C.CheckBox {
+                                id: mouseToStickInvertY
+                                text: qsTr("Invert vertical mouse motion")
+                                checked: Chiaki.settings.mouseToStickInvertY
+                                onToggled: Chiaki.settings.mouseToStickInvertY = checked
+                                lastInFocusChain: true
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("(Unchecked)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 900
+                                horizontalAlignment: Text.AlignHCenter
+                                text: qsTr("Wayland note: GNOME Wayland cannot reliably warp the pointer; keep the cursor inside the window or launch with QT_QPA_PLATFORM=xcb for full capture.")
+                                font.pixelSize: 13
+                                opacity: 0.75
+                                wrapMode: Text.WordWrap
                             }
                         }
                     }

@@ -111,6 +111,28 @@ void QmlSettings::setShowStreamStats(bool enabled)
     emit showStreamStatsChanged();
 }
 
+bool QmlSettings::compactStatsEnabled() const
+{
+    return settings->GetCompactStatsEnabled();
+}
+
+void QmlSettings::setCompactStatsEnabled(bool enabled)
+{
+    settings->SetCompactStatsEnabled(enabled);
+    emit compactStatsEnabledChanged();
+}
+
+bool QmlSettings::autoReconnectEnabled() const
+{
+    return settings->GetAutoReconnectEnabled();
+}
+
+void QmlSettings::setAutoReconnectEnabled(bool enabled)
+{
+    settings->SetAutoReconnectEnabled(enabled);
+    emit autoReconnectEnabledChanged();
+}
+
 bool QmlSettings::streamerMode() const
 {
     return settings->GetStreamerMode();
@@ -120,6 +142,81 @@ void QmlSettings::setStreamerMode(bool enabled)
 {
     settings->SetStreamerMode(enabled);
     emit streamerModeChanged();
+}
+
+bool QmlSettings::brotherSafeDisconnect() const
+{
+    return settings->GetBrotherSafeDisconnect();
+}
+
+void QmlSettings::setBrotherSafeDisconnect(bool enabled)
+{
+    settings->SetBrotherSafeDisconnect(enabled);
+    emit brotherSafeDisconnectChanged();
+}
+
+bool QmlSettings::disableControllerStreamMenuShortcut() const
+{
+    return settings->GetDisableControllerStreamMenuShortcut();
+}
+
+void QmlSettings::setDisableControllerStreamMenuShortcut(bool enabled)
+{
+    settings->SetDisableControllerStreamMenuShortcut(enabled);
+    emit disableControllerStreamMenuShortcutChanged();
+}
+
+float QmlSettings::colorBrightness() const
+{
+    return settings->GetColorBrightness();
+}
+
+void QmlSettings::setColorBrightness(float brightness)
+{
+    settings->SetColorBrightness(brightness);
+    emit colorBrightnessChanged();
+}
+
+float QmlSettings::colorContrast() const
+{
+    return settings->GetColorContrast();
+}
+
+void QmlSettings::setColorContrast(float contrast)
+{
+    settings->SetColorContrast(contrast);
+    emit colorContrastChanged();
+}
+
+float QmlSettings::colorGamma() const
+{
+    return settings->GetColorGamma();
+}
+
+void QmlSettings::setColorGamma(float gamma)
+{
+    settings->SetColorGamma(gamma);
+    emit colorGammaChanged();
+}
+
+float QmlSettings::colorSaturation() const
+{
+    return settings->GetColorSaturation();
+}
+
+void QmlSettings::setColorSaturation(float saturation)
+{
+    settings->SetColorSaturation(saturation);
+    emit colorSaturationChanged();
+}
+
+void QmlSettings::resetColorAdjustments()
+{
+    settings->ResetColorAdjustments();
+    emit colorBrightnessChanged();
+    emit colorContrastChanged();
+    emit colorGammaChanged();
+    emit colorSaturationChanged();
 }
 
 float QmlSettings::hapticOverride() const
@@ -807,6 +904,61 @@ void QmlSettings::setMouseTouchEnabled(bool enabled)
 {
     settings->SetMouseTouchEnabled(enabled);
     emit mouseTouchEnabledChanged();
+}
+
+bool QmlSettings::mouseToStickEnabled() const
+{
+    return settings->GetMouseToStickEnabled();
+}
+
+void QmlSettings::setMouseToStickEnabled(bool enabled)
+{
+    settings->SetMouseToStickEnabled(enabled);
+    emit mouseToStickEnabledChanged();
+}
+
+float QmlSettings::mouseToStickSensitivity() const
+{
+    return settings->GetMouseToStickSensitivity();
+}
+
+void QmlSettings::setMouseToStickSensitivity(float sensitivity)
+{
+    settings->SetMouseToStickSensitivity(sensitivity);
+    emit mouseToStickSensitivityChanged();
+}
+
+float QmlSettings::mouseToStickDeadzone() const
+{
+    return settings->GetMouseToStickDeadzone();
+}
+
+void QmlSettings::setMouseToStickDeadzone(float deadzone)
+{
+    settings->SetMouseToStickDeadzone(deadzone);
+    emit mouseToStickDeadzoneChanged();
+}
+
+float QmlSettings::mouseToStickSmoothing() const
+{
+    return settings->GetMouseToStickSmoothing();
+}
+
+void QmlSettings::setMouseToStickSmoothing(float smoothing)
+{
+    settings->SetMouseToStickSmoothing(smoothing);
+    emit mouseToStickSmoothingChanged();
+}
+
+bool QmlSettings::mouseToStickInvertY() const
+{
+    return settings->GetMouseToStickInvertY();
+}
+
+void QmlSettings::setMouseToStickInvertY(bool invert)
+{
+    settings->SetMouseToStickInvertY(invert);
+    emit mouseToStickInvertYChanged();
 }
 
 bool QmlSettings::keyboardEnabled() const
@@ -1833,6 +1985,51 @@ QString QmlSettings::stringForStreamMenuShortcut() const
     return shortcut_string;
 }
 
+bool QmlSettings::applyQualityPreset(const QString &preset)
+{
+    const QString key = preset.trimmed().toLower();
+    const bool home = key == QStringLiteral("home");
+    const bool remote_balanced = key == QStringLiteral("remote_balanced") ||
+        key == QStringLiteral("remote-balanced") || key == QStringLiteral("remote balanced");
+    const bool busy_wifi = key == QStringLiteral("busy_wifi") ||
+        key == QStringLiteral("busy-wifi") || key == QStringLiteral("busy wifi");
+
+    if (!home && !remote_balanced && !busy_wifi)
+        return false;
+
+    if (home) {
+        // Local profile: resolution first, bitrate last (resolution changes reset the
+        // effective bitrate to the preset default in the settings UI).
+        settings->SetResolutionLocalPS5(CHIAKI_VIDEO_RESOLUTION_PRESET_1080p);
+        emit resolutionLocalPS5Changed();
+        settings->SetFPSLocalPS5(CHIAKI_VIDEO_FPS_PRESET_60);
+        emit fpsLocalPS5Changed();
+        settings->SetCodecLocalPS5(CHIAKI_CODEC_H265);
+        emit codecLocalPS5Changed();
+        settings->SetBitrateLocalPS5(50000);
+        emit bitrateLocalPS5Changed();
+    } else {
+        // Remote-only presets never overwrite the Local profile.
+        const ChiakiVideoResolutionPreset resolution = remote_balanced
+            ? CHIAKI_VIDEO_RESOLUTION_PRESET_1080p : CHIAKI_VIDEO_RESOLUTION_PRESET_720p;
+        const unsigned int bitrate = remote_balanced ? 20000 : 12000;
+        settings->SetResolutionRemotePS5(resolution);
+        emit resolutionRemotePS5Changed();
+        settings->SetFPSRemotePS5(CHIAKI_VIDEO_FPS_PRESET_60);
+        emit fpsRemotePS5Changed();
+        settings->SetCodecRemotePS5(CHIAKI_CODEC_H265);
+        emit codecRemotePS5Changed();
+        settings->SetBitrateRemotePS5(bitrate);
+        emit bitrateRemotePS5Changed();
+    }
+    settings->Sync();
+
+    const QString name = home ? QStringLiteral("Home")
+        : (remote_balanced ? QStringLiteral("Remote Balanced") : QStringLiteral("Busy Wi-Fi"));
+    emit qualityPresetApplied(name);
+    return true;
+}
+
 void QmlSettings::deleteRegisteredHost(int index)
 {
     settings->RemoveRegisteredHost(settings->GetRegisteredHosts().value(index).GetServerMAC());
@@ -1898,7 +2095,15 @@ void QmlSettings::refreshAllKeys()
     emit allowJoystickBackgroundEventsChanged();
     emit startMicUnmutedChanged();
     emit showStreamStatsChanged();
+    emit compactStatsEnabledChanged();
+    emit autoReconnectEnabledChanged();
     emit streamerModeChanged();
+    emit brotherSafeDisconnectChanged();
+    emit disableControllerStreamMenuShortcutChanged();
+    emit colorBrightnessChanged();
+    emit colorContrastChanged();
+    emit colorGammaChanged();
+    emit colorSaturationChanged();
 #ifdef CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
     emit verticalDeckChanged();
     emit steamDeckHapticsChanged();
@@ -1947,6 +2152,11 @@ void QmlSettings::refreshAllKeys()
     emit psnAuthTokenExpiryChanged();
     emit psnAccountIdChanged();
     emit mouseTouchEnabledChanged();
+    emit mouseToStickEnabledChanged();
+    emit mouseToStickSensitivityChanged();
+    emit mouseToStickDeadzoneChanged();
+    emit mouseToStickSmoothingChanged();
+    emit mouseToStickInvertYChanged();
     emit keyboardEnabledChanged();
     emit dpadTouchEnabledChanged();
     emit iDROnFECFailureEnabledChanged();

@@ -415,6 +415,86 @@ Item {
             sourceComponent: placeboColorMappingDialogComponent
         }
     }
+    FocusScope {
+        id: autoReconnectOverlay
+        anchors.fill: parent
+        z: 1800
+        visible: Chiaki.autoReconnectActive
+        enabled: visible
+        focus: visible
+        onVisibleChanged: {
+            if (visible)
+                forceActiveFocus(Qt.TabFocusReason);
+            else if (stack.currentItem)
+                stack.currentItem.forceActiveFocus(Qt.TabFocusReason);
+        }
+        Keys.onEscapePressed: Chiaki.cancelAutoReconnect()
+
+        Rectangle {
+            anchors.fill: parent
+            color: "#aa000000"
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            onClicked: (mouse) => mouse.accepted = true
+        }
+
+        ColumnLayout {
+            anchors.centerIn: parent
+            spacing: 20
+
+            Label {
+                id: autoReconnectLabel
+                Layout.alignment: Qt.AlignCenter
+                horizontalAlignment: Text.AlignHCenter
+                color: "white"
+                font.pixelSize: 24
+                font.bold: true
+                text: Chiaki.autoReconnectCountdown > 0
+                    ? qsTr("Connection lost — Reconnecting (attempt %1/5) in %2s...")
+                        .arg(Chiaki.autoReconnectAttempt)
+                        .arg(Chiaki.autoReconnectCountdown)
+                    : qsTr("Connection lost — Reconnecting (attempt %1/5)...")
+                        .arg(Chiaki.autoReconnectAttempt)
+            }
+
+            Button {
+                id: cancelAutoReconnectButton
+                Layout.alignment: Qt.AlignCenter
+                Layout.preferredWidth: 180
+                Layout.preferredHeight: 54
+                text: qsTr("Cancel")
+                focusPolicy: Qt.NoFocus
+                Material.background: Material.accent
+                Material.roundedScale: Material.SmallScale
+                onClicked: Chiaki.cancelAutoReconnect()
+            }
+
+            Label {
+                Layout.alignment: Qt.AlignCenter
+                text: qsTr("Press Esc to cancel")
+                color: "white"
+                opacity: 0.75
+                font.pixelSize: 14
+            }
+        }
+    }
+
+    ToastOverlay {
+        id: toastOverlay
+        z: 2000
+    }
+
+    Connections {
+        target: Chiaki.window
+
+        function onToastRequested(message) {
+            toastOverlay.show(message);
+        }
+    }
+
     Rectangle {
         anchors {
             bottom: parent.bottom

@@ -7,6 +7,10 @@
 #include <QUrl>
 #include <QKeySequence>
 #include <QCoreApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <algorithm>
 
 #include <chiaki/config.h>
 
@@ -262,6 +266,116 @@ static void MigrateControllerMappings(QSettings *settings)
 	settings->endArray();
 }
 
+static const QString split_crop_presets_key = QStringLiteral("settings/split_crop_presets");
+
+static QJsonArray splitCropPresetsToJsonArray(const QList<SplitCropPreset> &presets)
+{
+	QJsonArray array;
+	for(const auto &preset : presets)
+	{
+		QJsonObject obj;
+		obj.insert(QStringLiteral("name"), preset.name);
+		obj.insert(QStringLiteral("x"), preset.rect.x());
+		obj.insert(QStringLiteral("y"), preset.rect.y());
+		obj.insert(QStringLiteral("w"), preset.rect.width());
+		obj.insert(QStringLiteral("h"), preset.rect.height());
+		obj.insert(QStringLiteral("fill"), preset.fill);
+		array.append(obj);
+	}
+	return array;
+}
+
+static QRectF clampSplitCropRect(const QRectF &rect)
+{
+	const qreal min_size = 0.05;
+	if(!qIsFinite(rect.x()) || !qIsFinite(rect.y()) ||
+		!qIsFinite(rect.width()) || !qIsFinite(rect.height()))
+		return QRectF(0.25, 0.50, 0.50, 0.50);
+	const QRectF normalized = rect.normalized();
+	const qreal x = qBound<qreal>(0.0, normalized.x(), 1.0 - min_size);
+	const qreal y = qBound<qreal>(0.0, normalized.y(), 1.0 - min_size);
+	const qreal w = qBound<qreal>(min_size, normalized.width(), 1.0 - x);
+	const qreal h = qBound<qreal>(min_size, normalized.height(), 1.0 - y);
+	return QRectF(x, y, w, h);
+}
+
+static QList<SplitCropPreset> splitCropPresetsFromJson(const QString &json)
+{
+	QList<SplitCropPreset> presets;
+	QJsonParseError parse_error;
+	const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8(), &parse_error);
+	if(parse_error.error != QJsonParseError::NoError || !doc.isArray())
+		return presets;
+	for(const auto &value : doc.array())
+	{
+		if(!value.isObject())
+			continue;
+		const QJsonObject obj = value.toObject();
+		SplitCropPreset preset;
+		preset.name = obj.value(QStringLiteral("name")).toString().trimmed();
+		if(preset.name.isEmpty())
+			preset.name = QStringLiteral("Preset");
+		const QRectF rect(obj.value(QStringLiteral("x")).toDouble(0.25),
+			obj.value(QStringLiteral("y")).toDouble(0.50),
+			obj.value(QStringLiteral("w")).toDouble(0.50),
+			obj.value(QStringLiteral("h")).toDouble(0.50));
+		preset.rect = clampSplitCropRect(rect);
+		preset.fill = obj.value(QStringLiteral("fill")).toBool(false);
+		presets.append(preset);
+	}
+	return presets;
+}
+
+static QString splitCropPresetsToJson(const QList<SplitCropPreset> &presets)
+{
+	return QString::fromUtf8(QJsonDocument(splitCropPresetsToJsonArray(presets)).toJson(QJsonDocument::Compact));
+}
+
+static QList<SplitCropPreset> defaultSplitCropPresets()
+{
+	return {
+		{ QStringLiteral("MWIII (Bottom 16:9)"), QRectF(0.25, 0.50, 0.50, 0.50), false },
+		{ QStringLiteral("MWIII (Top 16:9)"), QRectF(0.25, 0.00, 0.50, 0.50), false },
+		{ QStringLiteral("Fortnite (Bottom Half - Fill)"), QRectF(0.00, 0.50, 1.00, 0.50), true },
+		{ QStringLiteral("Rocket League (Bottom-Right)"), QRectF(0.50, 0.50, 0.50, 0.50), false },
+	};
+}
+
+static void InitializeSplitCropPresets(QSettings *settings)
+{
+	if(!settings || settings->contains(split_crop_presets_key))
+		return;
+	QList<SplitCropPreset> presets;
+	const bool has_legacy_rect = settings->contains(QStringLiteral("settings/split_crop_rect"));
+	const bool has_legacy_fill = settings->contains(QStringLiteral("settings/split_crop_fill"));
+	if(has_legacy_rect || has_legacy_fill)
+	{
+		QRectF rect(0.25, 0.50, 0.50, 0.50);
+		if(has_legacy_rect)
+		{
+			const QStringList parts = settings->value(QStringLiteral("settings/split_crop_rect")).toString().split(QLatin1Char(','));
+			if(parts.size() == 4)
+			{
+				bool ok_x = false, ok_y = false, ok_w = false, ok_h = false;
+				const qreal x = parts.at(0).trimmed().toDouble(&ok_x);
+				const qreal y = parts.at(1).trimmed().toDouble(&ok_y);
+				const qreal w = parts.at(2).trimmed().toDouble(&ok_w);
+				const qreal h = parts.at(3).trimmed().toDouble(&ok_h);
+				if(ok_x && ok_y && ok_w && ok_h)
+					rect = QRectF(x, y, w, h);
+			}
+		}
+		const bool fill = has_legacy_fill &&
+			settings->value(QStringLiteral("settings/split_crop_fill")).toBool();
+		presets.append({ QStringLiteral("Saved Region"), clampSplitCropRect(rect), fill });
+	}
+	else
+	{
+		presets = defaultSplitCropPresets();
+	}
+	settings->setValue(split_crop_presets_key, splitCropPresetsToJson(presets));
+}
+
 Settings::Settings(const QString &conf, QObject *parent) : QObject(parent),
 	time_format("yyyy-MM-dd HH:mm:ss t"),
 	settings(QCoreApplication::organizationName(), conf.isEmpty() ? QCoreApplication::applicationName() : QStringLiteral("%1-%2").arg(QCoreApplication::applicationName(), conf)),
@@ -272,6 +386,7 @@ Settings::Settings(const QString &conf, QObject *parent) : QObject(parent),
 	MigrateSettings(&settings);
 	MigrateVideoProfile(&settings);
 	MigrateControllerMappings(&settings);
+	InitializeSplitCropPresets(&settings);
 	manual_hosts_id_next = 0;
 	settings.setValue("version", SETTINGS_VERSION);
 	LoadRegisteredHosts();
@@ -764,6 +879,73 @@ void Settings::SetSplitCropRect(const QRectF &rect)
 				.arg(rect.height(), 0, 'f', 6));
 }
 
+QList<SplitCropPreset> Settings::GetSplitCropPresets() const
+{
+	const QString json = settings.value(split_crop_presets_key).toString();
+	return splitCropPresetsFromJson(json);
+}
+
+void Settings::SetSplitCropPresets(const QList<SplitCropPreset> &presets)
+{
+	settings.setValue(split_crop_presets_key, splitCropPresetsToJson(presets));
+}
+
+float Settings::GetColorBrightness() const
+{
+	const float v = settings.value("settings/colorBrightness", 0.0f).toFloat();
+	return std::clamp(v, -0.5f, 0.5f);
+}
+
+void Settings::SetColorBrightness(float brightness)
+{
+	const float v = std::clamp(brightness, -0.5f, 0.5f);
+	settings.setValue("settings/colorBrightness", QString::number(v, 'f', 2));
+}
+
+float Settings::GetColorContrast() const
+{
+	const float v = settings.value("settings/colorContrast", 1.0f).toFloat();
+	return std::clamp(v, 0.5f, 2.0f);
+}
+
+void Settings::SetColorContrast(float contrast)
+{
+	const float v = std::clamp(contrast, 0.5f, 2.0f);
+	settings.setValue("settings/colorContrast", QString::number(v, 'f', 2));
+}
+
+float Settings::GetColorGamma() const
+{
+	const float v = settings.value("settings/colorGamma", 1.0f).toFloat();
+	return std::clamp(v, 0.5f, 2.0f);
+}
+
+void Settings::SetColorGamma(float gamma)
+{
+	const float v = std::clamp(gamma, 0.5f, 2.0f);
+	settings.setValue("settings/colorGamma", QString::number(v, 'f', 2));
+}
+
+float Settings::GetColorSaturation() const
+{
+	const float v = settings.value("settings/colorSaturation", 1.0f).toFloat();
+	return std::clamp(v, 0.0f, 2.0f);
+}
+
+void Settings::SetColorSaturation(float saturation)
+{
+	const float v = std::clamp(saturation, 0.0f, 2.0f);
+	settings.setValue("settings/colorSaturation", QString::number(v, 'f', 2));
+}
+
+void Settings::ResetColorAdjustments()
+{
+	SetColorBrightness(0.0f);
+	SetColorContrast(1.0f);
+	SetColorGamma(1.0f);
+	SetColorSaturation(1.0f);
+}
+
 float Settings::GetPacketLossReportedMax() const
 {
 	if (settings.contains("settings/packet_loss_reported_max"))
@@ -1022,6 +1204,59 @@ void Settings::SetMouseTouchEnabled(bool enabled)
 	settings.setValue("settings/mouse_touch_enabled", enabled);
 }
 
+
+bool Settings::GetMouseToStickEnabled() const
+{
+	return settings.value("settings/mouse_to_stick_enabled", false).toBool();
+}
+
+void Settings::SetMouseToStickEnabled(bool enabled)
+{
+	settings.setValue("settings/mouse_to_stick_enabled", enabled);
+}
+
+float Settings::GetMouseToStickSensitivity() const
+{
+	const float value = settings.value("settings/mouse_to_stick_sensitivity", 1.0).toFloat();
+	return std::clamp(value, 0.1f, 5.0f);
+}
+
+void Settings::SetMouseToStickSensitivity(float sensitivity)
+{
+	settings.setValue("settings/mouse_to_stick_sensitivity", std::clamp(sensitivity, 0.1f, 5.0f));
+}
+
+float Settings::GetMouseToStickDeadzone() const
+{
+	const float value = settings.value("settings/mouse_to_stick_deadzone", 0.12).toFloat();
+	return std::clamp(value, 0.0f, 0.40f);
+}
+
+void Settings::SetMouseToStickDeadzone(float deadzone)
+{
+	settings.setValue("settings/mouse_to_stick_deadzone", std::clamp(deadzone, 0.0f, 0.40f));
+}
+
+float Settings::GetMouseToStickSmoothing() const
+{
+	const float value = settings.value("settings/mouse_to_stick_smoothing", 0.15).toFloat();
+	return std::clamp(value, 0.0f, 0.80f);
+}
+
+void Settings::SetMouseToStickSmoothing(float smoothing)
+{
+	settings.setValue("settings/mouse_to_stick_smoothing", std::clamp(smoothing, 0.0f, 0.80f));
+}
+
+bool Settings::GetMouseToStickInvertY() const
+{
+	return settings.value("settings/mouse_to_stick_invert_y", false).toBool();
+}
+
+void Settings::SetMouseToStickInvertY(bool invert)
+{
+	settings.setValue("settings/mouse_to_stick_invert_y", invert);
+}
 
 bool Settings::GetDpadTouchEnabled() const
 {

@@ -84,6 +84,16 @@ Window {
             color: "#2b2b2b"
         }
 
+        ColorControls {
+            anchors {
+                top: parent.top
+                left: parent.left
+                topMargin: 12
+                leftMargin: 30
+            }
+            onEscapePressed: streamMenuWindow.closeRequested()
+        }
+
         RowLayout {
             anchors {
                 left: parent.left
@@ -157,6 +167,27 @@ Window {
                 checked: Chiaki.session && !Chiaki.session.muted
                 onToggled: Chiaki.session.muted = !Chiaki.session.muted
                 KeyNavigation.left: volumeSlider
+                KeyNavigation.right: gameMuteButton
+                Keys.onReturnPressed: toggled()
+                Keys.onEscapePressed: streamMenuWindow.closeRequested()
+            }
+
+            ToolButton {
+                id: gameMuteButton
+                Layout.rightMargin: 20
+                text: qsTr("Game Audio")
+                padding: 10
+                checkable: true
+                enabled: Chiaki.session && Chiaki.session.connected
+                checked: Chiaki.session && !Chiaki.session.gameAudioMuted
+                onToggled: {
+                    if (!Chiaki.session)
+                        return;
+                    const muted = !Chiaki.session.gameAudioMuted;
+                    Chiaki.session.gameAudioMuted = muted;
+                    Chiaki.window.showToast(muted ? qsTr("Game audio muted") : qsTr("Game audio unmuted"));
+                }
+                KeyNavigation.left: muteButton
                 KeyNavigation.right: zoomButton
                 Keys.onReturnPressed: toggled()
                 Keys.onEscapePressed: streamMenuWindow.closeRequested()
@@ -169,7 +200,7 @@ Window {
                 checkable: true
                 checked: Chiaki.window.videoMode == ChiakiWindow.VideoMode.Zoom
                 onToggled: Chiaki.window.videoMode = Chiaki.window.videoMode == ChiakiWindow.VideoMode.Zoom ? ChiakiWindow.VideoMode.Normal : ChiakiWindow.VideoMode.Zoom
-                KeyNavigation.left: muteButton
+                KeyNavigation.left: gameMuteButton
                 KeyNavigation.right: Chiaki.window.videoMode == ChiakiWindow.VideoMode.Zoom ? zoomFactor : stretchButton
                 Keys.onReturnPressed: toggled()
                 Keys.onEscapePressed: streamMenuWindow.closeRequested()
@@ -349,7 +380,23 @@ Window {
                 checkable: false
                 onClicked: streamMenuWindow.splitRegionRequested()
                 KeyNavigation.left: Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.Custom ? placeboSettingsButton : displaySettingsButton
+                KeyNavigation.right: compactStatsButton
                 Keys.onReturnPressed: clicked()
+                Keys.onEscapePressed: streamMenuWindow.closeRequested()
+            }
+
+            ToolButton {
+                id: compactStatsButton
+                text: qsTr("Compact Stats")
+                padding: 10
+                checkable: true
+                checked: Chiaki.settings.compactStatsEnabled
+                onToggled: {
+                    Chiaki.settings.compactStatsEnabled = checked;
+                    Chiaki.window.showToast(checked ? qsTr("Compact stats on") : qsTr("Compact stats off"));
+                }
+                KeyNavigation.left: splitRegionButton
+                Keys.onReturnPressed: toggled()
                 Keys.onEscapePressed: streamMenuWindow.closeRequested()
             }
         }

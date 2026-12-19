@@ -194,6 +194,13 @@ enum class PlaceboToneMappingMetadata {
 	CieY
 };
 
+struct SplitCropPreset
+{
+	QString name;
+	QRectF rect;
+	bool fill = false;
+};
+
 class Settings : public QObject
 {
 	Q_OBJECT
@@ -261,6 +268,10 @@ class Settings : public QObject
 		void SetLogVerbose(bool enabled)		{ settings.setValue("settings/log_verbose", enabled); }
 		bool GetLogSanitize() const            { return settings.value("settings/log_sanitize", true).toBool(); }
 		void SetLogSanitize(bool enabled)      { settings.setValue("settings/log_sanitize", enabled); }
+		bool GetBrotherSafeDisconnect() const  { return settings.value("settings/brother_safe_disconnect", true).toBool(); }
+		void SetBrotherSafeDisconnect(bool enabled) { settings.setValue("settings/brother_safe_disconnect", enabled); }
+		bool GetDisableControllerStreamMenuShortcut() const { return settings.value("settings/disable_controller_stream_menu_shortcut", false).toBool(); }
+		void SetDisableControllerStreamMenuShortcut(bool enabled) { settings.setValue("settings/disable_controller_stream_menu_shortcut", enabled); }
 		bool GetVSyncEnabled() const           { return settings.value("settings/vsync", false).toBool(); }
 		void SetVSyncEnabled(bool enabled)     { settings.setValue("settings/vsync", enabled); }
 		uint32_t GetLogLevelMask();
@@ -273,6 +284,12 @@ class Settings : public QObject
 
 		bool GetShowStreamStats() const            { return settings.value("settings/show_stream_stats", false).toBool(); }
 		void SetShowStreamStats(bool enabled)      { settings.setValue("settings/show_stream_stats", enabled); }
+
+		bool GetCompactStatsEnabled() const        { return settings.value("settings/compact_stats_enabled", false).toBool(); }
+		void SetCompactStatsEnabled(bool enabled)  { settings.setValue("settings/compact_stats_enabled", enabled); }
+
+		bool GetAutoReconnectEnabled() const       { return settings.value("settings/auto_reconnect_enabled", true).toBool(); }
+		void SetAutoReconnectEnabled(bool enabled) { settings.setValue("settings/auto_reconnect_enabled", enabled); }
 
 		bool GetStreamerMode() const		{ return settings.value("settings/streamer_mode", false).toBool(); }
 		void SetStreamerMode(bool enabled)	{ settings.setValue("settings/streamer_mode", enabled); }
@@ -393,6 +410,19 @@ class Settings : public QObject
 		void SetSplitCropRect(const QRectF &rect);
 		bool GetSplitCropFill() const { return settings.value("settings/split_crop_fill", false).toBool(); }
 		void SetSplitCropFill(bool fill) { settings.setValue("settings/split_crop_fill", fill); }
+		QList<SplitCropPreset> GetSplitCropPresets() const;
+		void SetSplitCropPresets(const QList<SplitCropPreset> &presets);
+
+		// Native libplacebo color adjustment controls
+		float GetColorBrightness() const;
+		void SetColorBrightness(float brightness);
+		float GetColorContrast() const;
+		void SetColorContrast(float contrast);
+		float GetColorGamma() const;
+		void SetColorGamma(float gamma);
+		float GetColorSaturation() const;
+		void SetColorSaturation(float saturation);
+		void ResetColorAdjustments();
 
 		float GetPacketLossReportedMax() const;
 		void SetPacketLossReportedMax(float reported_max);
@@ -449,6 +479,17 @@ class Settings : public QObject
 
 		bool GetMouseTouchEnabled() const;
 		void SetMouseTouchEnabled(bool enabled);
+
+		bool GetMouseToStickEnabled() const;
+		void SetMouseToStickEnabled(bool enabled);
+		float GetMouseToStickSensitivity() const;
+		void SetMouseToStickSensitivity(float sensitivity);
+		float GetMouseToStickDeadzone() const;
+		void SetMouseToStickDeadzone(float deadzone);
+		float GetMouseToStickSmoothing() const;
+		void SetMouseToStickSmoothing(float smoothing);
+		bool GetMouseToStickInvertY() const;
+		void SetMouseToStickInvertY(bool invert);
 
 		bool GetDpadTouchEnabled() const;
 		void SetDpadTouchEnabled(bool enabled);

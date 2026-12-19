@@ -18,6 +18,8 @@ Item {
     readonly property bool useSeparateMenuWindow: Chiaki.window.runtimeRendererBackend === 1
     readonly property int streamMenuHeight: 200
     readonly property bool streamStatsVisible: Chiaki.settings.showStreamStats && Chiaki.session && !(menuController.open || menuController.closing) && !Chiaki.window.splitPickerOpen && !sessionLoading && !sessionError && !(Chiaki.settings.audioVideoDisabled & 0x02)
+    readonly property bool compactStatsVisible: Chiaki.settings.compactStatsEnabled && Chiaki.session && !(menuController.open || menuController.closing) && !Chiaki.window.splitPickerOpen && !sessionLoading && !sessionError && !(Chiaki.settings.audioVideoDisabled & 0x02)
+    property int compactStatsTick: 0
     property int separateMenuX: 0
     property int separateMenuY: 0
     property int separateMenuWidth: 0
@@ -41,6 +43,7 @@ Item {
     property real pickerDragStartX: 0
     property real pickerDragStartY: 0
     property bool pickerFill: false
+    property int splitPickerPresetIndex: -1
     readonly property var splitPickerPresets: [
         { label: qsTr("Top Half"), x: 0.0, y: 0.0, width: 1.0, height: 0.5 },
         { label: qsTr("Bottom Half"), x: 0.0, y: 0.5, width: 1.0, height: 0.5 },
@@ -145,6 +148,78 @@ Item {
         return pxW + "x" + pxH + " (" + aspect + ")";
     }
 
+    function findMatchingSplitPreset(x, y, width, height, fill) {
+        const presets = Chiaki.window.splitCropPresets;
+        for (let i = 0; i < presets.length; ++i) {
+            const p = presets[i];
+            if (p.fill === fill &&
+                Math.abs(p.x - x) < 0.0005 && Math.abs(p.y - y) < 0.0005 &&
+                Math.abs(p.w - width) < 0.0005 && Math.abs(p.h - height) < 0.0005)
+                return i;
+        }
+        return -1;
+    }
+
+    function selectSplitPreset(index) {
+        const presets = Chiaki.window.splitCropPresets;
+        if (index < 0 || index >= presets.length)
+            return;
+        const p = presets[index];
+        splitPickerPresetIndex = index;
+        applyPickerPreset(p.x, p.y, p.w, p.h);
+        pickerFill = p.fill;
+        splitPresetNameField.text = p.name;
+        Chiaki.window.applySplitCropPreset(index);
+    }
+
+    function saveNewSplitPreset() {
+        const name = splitPresetNameField.text.trim();
+        if (!name) {
+            Chiaki.window.showToast(qsTr("Enter a preset name"));
+            splitPresetNameField.forceActiveFocus(Qt.TabFocusReason);
+            return;
+        }
+        const index = Chiaki.window.saveSplitCropPreset(name,
+                                                       pickerX, pickerY,
+                                                       pickerWidth, pickerHeight,
+                                                       pickerFill);
+        if (index >= 0) {
+            splitPickerPresetIndex = index;
+            splitPresetNameField.text = name;
+        }
+    }
+
+    function updateSelectedSplitPreset() {
+        if (splitPickerPresetIndex < 0)
+            return;
+        Chiaki.window.updateSplitCropPreset(splitPickerPresetIndex,
+                                            pickerX, pickerY,
+                                            pickerWidth, pickerHeight,
+                                            pickerFill);
+    }
+
+    function renameSelectedSplitPreset() {
+        if (splitPickerPresetIndex < 0)
+            return;
+        const name = splitPresetNameField.text.trim();
+        if (!name) {
+            Chiaki.window.showToast(qsTr("Enter a preset name"));
+            splitPresetNameField.forceActiveFocus(Qt.TabFocusReason);
+            return;
+        }
+        Chiaki.window.renameSplitCropPreset(splitPickerPresetIndex, name);
+    }
+
+    function deleteSelectedSplitPreset() {
+        if (splitPickerPresetIndex < 0)
+            return;
+        const index = splitPickerPresetIndex;
+        if (Chiaki.window.deleteSplitCropPreset(index)) {
+            splitPickerPresetIndex = -1;
+            splitPresetNameField.text = "";
+        }
+    }
+
     function openSplitPicker() {
         Chiaki.window.splitPickerOpen = true;
     }
@@ -175,6 +250,11 @@ Item {
             pickerHeight = nr.height;
             pickerFill = Chiaki.window.splitCropFill;
             pickerDragging = false;
+            splitPickerPresetIndex = findMatchingSplitPreset(nr.x, nr.y,
+                                                            nr.width, nr.height,
+                                                            pickerFill);
+            splitPresetNameField.text = splitPickerPresetIndex >= 0
+                ? Chiaki.window.splitCropPresets[splitPickerPresetIndex].name : "";
             if (menuController.open || menuController.closing)
                 menuController.close();
             if (!splitPickerGrabbed) {
@@ -184,6 +264,7 @@ Item {
         } else if (splitPickerGrabbed) {
             splitPickerGrabbed = false;
             pickerDragging = false;
+            splitPickerPresetIndex = -1;
             view.releaseInput();
         }
         view.updateOverlayInteractionActive();
@@ -468,6 +549,83 @@ Item {
         }
     }
 
+    Rectangle {
+        id: spectatorBadge
+        anchors {
+            left: parent.left
+            top: parent.top
+            leftMargin: 24
+            topMargin: 24
+        }
+        z: 40
+        visible: Chiaki.session && Chiaki.session.spectatorMode && !sessionLoading && !sessionError
+        width: spectatorLabel.implicitWidth + 24
+        height: spectatorLabel.implicitHeight + 12
+        radius: height / 2
+        color: "#cc11151b"
+        border.color: Material.accent
+        border.width: 1
+
+        Label {
+            id: spectatorLabel
+            anchors.centerIn: parent
+            text: qsTr("SPECTATOR")
+            color: Material.accent
+            font.bold: true
+            font.pixelSize: 14
+            font.letterSpacing: 1.5
+        }
+    }
+
+    Rectangle {
+        id: compactStatsPill
+        anchors {
+            right: parent.right
+            top: parent.top
+            rightMargin: 24
+            topMargin: 24
+        }
+        z: 39
+        enabled: false
+        visible: view.compactStatsVisible
+        width: compactStatsLabel.implicitWidth + 28
+        height: compactStatsLabel.implicitHeight + 14
+        radius: height / 2
+        color: "#cc11151b"
+        border.color: "#66ffffff"
+        border.width: 1
+
+        Label {
+            id: compactStatsLabel
+            anchors.centerIn: parent
+            color: "white"
+            font.pixelSize: 14
+            font.bold: true
+            text: {
+                view.compactStatsTick;
+                if (!Chiaki.session)
+                    return "";
+                const rtt = isFinite(Chiaki.session.rttMs) ? Chiaki.session.rttMs : 0;
+                const loss = (Chiaki.session && isFinite(Chiaki.session.averagePacketLoss))
+                    ? Chiaki.session.averagePacketLoss * 100 : 0;
+                const bitrate = Chiaki.session ? Chiaki.session.measuredBitrate : 0;
+                const fps = Chiaki.window.videoFps;
+                return qsTr("RTT %1 ms  •  Loss %2%  •  %3 Mbps  •  %4 fps")
+                    .arg(rtt.toFixed(0))
+                    .arg(loss.toFixed(1))
+                    .arg(bitrate.toFixed(1))
+                    .arg(fps.toFixed(0));
+            }
+        }
+    }
+
+    Timer {
+        interval: 500
+        repeat: true
+        running: view.compactStatsVisible
+        onTriggered: view.compactStatsTick++
+    }
+
     Component {
         id: streamStatsContent
         Item {
@@ -636,6 +794,16 @@ Item {
                 }
             }
 
+            ColorControls {
+                anchors {
+                    top: parent.top
+                    left: parent.left
+                    topMargin: 12
+                    leftMargin: 30
+                }
+                onEscapePressed: menuController.close()
+            }
+
             RowLayout {
                 anchors {
                     left: parent.left
@@ -709,6 +877,27 @@ Item {
                 checked: Chiaki.session && !Chiaki.session.muted
                 onToggled: Chiaki.session.muted = !Chiaki.session.muted
                 KeyNavigation.left: volumeSlider
+                KeyNavigation.right: gameMuteButton
+                Keys.onReturnPressed: toggled()
+                Keys.onEscapePressed: menuController.close()
+            }
+
+            ToolButton {
+                id: gameMuteButton
+                Layout.rightMargin: 20
+                text: qsTr("Game Audio")
+                padding: 10
+                checkable: true
+                enabled: Chiaki.session && Chiaki.session.connected
+                checked: Chiaki.session && !Chiaki.session.gameAudioMuted
+                onToggled: {
+                    if (!Chiaki.session)
+                        return;
+                    const muted = !Chiaki.session.gameAudioMuted;
+                    Chiaki.session.gameAudioMuted = muted;
+                    Chiaki.window.showToast(muted ? qsTr("Game audio muted") : qsTr("Game audio unmuted"));
+                }
+                KeyNavigation.left: muteButton
                 KeyNavigation.right: zoomButton
                 Keys.onReturnPressed: toggled()
                 Keys.onEscapePressed: menuController.close()
@@ -721,7 +910,7 @@ Item {
                 checkable: true
                 checked: Chiaki.window.videoMode == ChiakiWindow.VideoMode.Zoom
                 onToggled: Chiaki.window.videoMode = Chiaki.window.videoMode == ChiakiWindow.VideoMode.Zoom ? ChiakiWindow.VideoMode.Normal : ChiakiWindow.VideoMode.Zoom
-                KeyNavigation.left: muteButton
+                KeyNavigation.left: gameMuteButton
                 KeyNavigation.right: {
                     if(Chiaki.window.videoMode == ChiakiWindow.VideoMode.Zoom)
                         zoomFactor
@@ -931,10 +1120,26 @@ Item {
                     else
                         displaySettingsButton;
                 }
+                KeyNavigation.right: compactStatsButton
                 Keys.onReturnPressed: {
                     menuController.close();
                     view.openSplitPicker();
                 }
+                Keys.onEscapePressed: menuController.close()
+            }
+
+            ToolButton {
+                id: compactStatsButton
+                text: qsTr("Compact Stats")
+                padding: 10
+                checkable: true
+                checked: Chiaki.settings.compactStatsEnabled
+                onToggled: {
+                    Chiaki.settings.compactStatsEnabled = checked;
+                    Chiaki.window.showToast(checked ? qsTr("Compact stats on") : qsTr("Compact stats off"));
+                }
+                KeyNavigation.left: splitRegionButton
+                Keys.onReturnPressed: toggled()
                 Keys.onEscapePressed: menuController.close()
             }
             }
@@ -1225,14 +1430,14 @@ Item {
             radius: 10
             border.color: "#44ffffff"
             border.width: 1
-            height: splitPickerToolbarContent.height + 24
+            height: splitPickerToolbarContent.implicitHeight + 24
 
             MouseArea {
                 anchors.fill: parent
                 acceptedButtons: Qt.AllButtons
             }
 
-            Item {
+            ColumnLayout {
                 id: splitPickerToolbarContent
                 anchors {
                     top: parent.top
@@ -1242,15 +1447,11 @@ Item {
                     leftMargin: 12
                     rightMargin: 12
                 }
-                height: splitPickerHeader.height + 8 + splitPickerFlow.height
+                spacing: 8
 
                 RowLayout {
                     id: splitPickerHeader
-                    anchors {
-                        top: parent.top
-                        left: parent.left
-                        right: parent.right
-                    }
+                    Layout.fillWidth: true
                     spacing: 10
 
                     Label {
@@ -1285,15 +1486,60 @@ Item {
                     }
                 }
 
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    Label {
+                        text: qsTr("Saved Presets:")
+                        color: "white"
+                        font.bold: true
+                        font.pixelSize: 14
+                    }
+
+                    Label {
+                        text: qsTr("Click a preset to apply it live")
+                        color: "white"
+                        opacity: 0.65
+                        font.pixelSize: 12
+                    }
+
+                    Label {
+                        visible: Chiaki.window.splitCropPresets.length === 0
+                        text: qsTr("No saved presets yet")
+                        color: "white"
+                        opacity: 0.65
+                        font.pixelSize: 12
+                    }
+                }
+
+                Flow {
+                    id: splitPickerSavedFlow
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Repeater {
+                        model: Chiaki.window.splitCropPresets
+                        Button {
+                            text: modelData.name
+                            focusPolicy: Qt.NoFocus
+                            implicitHeight: 28
+                            topPadding: 4
+                            bottomPadding: 4
+                            leftPadding: 10
+                            rightPadding: 10
+                            font.pixelSize: 12
+                            highlighted: view.splitPickerPresetIndex === index
+                            Material.background: view.splitPickerPresetIndex === index
+                                ? Material.accent : undefined
+                            onClicked: view.selectSplitPreset(index)
+                        }
+                    }
+                }
+
                 Flow {
                     id: splitPickerFlow
-                    anchors {
-                        top: splitPickerHeader.bottom
-                        topMargin: 8
-                        left: parent.left
-                        right: parent.right
-                    }
-                    height: implicitHeight
+                    Layout.fillWidth: true
                     spacing: 6
 
                     Button {
@@ -1352,6 +1598,78 @@ Item {
                         onClicked: view.closeSplitPicker(true)
                     }
                 }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    TextField {
+                        id: splitPresetNameField
+                        Layout.preferredWidth: 260
+                        implicitHeight: 32
+                        placeholderText: qsTr("Preset name")
+                        selectByMouse: true
+                        Keys.onEscapePressed: (event) => {
+                            view.closeSplitPicker(false);
+                            event.accepted = true;
+                        }
+                        Keys.onReturnPressed: (event) => {
+                            event.accepted = true;
+                            view.saveNewSplitPreset();
+                        }
+                    }
+
+                    Button {
+                        text: qsTr("Save New")
+                        focusPolicy: Qt.NoFocus
+                        implicitHeight: 30
+                        topPadding: 5
+                        bottomPadding: 5
+                        leftPadding: 10
+                        rightPadding: 10
+                        font.pixelSize: 13
+                        onClicked: view.saveNewSplitPreset()
+                    }
+
+                    Button {
+                        text: qsTr("Update Selected")
+                        focusPolicy: Qt.NoFocus
+                        enabled: view.splitPickerPresetIndex >= 0
+                        implicitHeight: 30
+                        topPadding: 5
+                        bottomPadding: 5
+                        leftPadding: 10
+                        rightPadding: 10
+                        font.pixelSize: 13
+                        onClicked: view.updateSelectedSplitPreset()
+                    }
+
+                    Button {
+                        text: qsTr("Rename")
+                        focusPolicy: Qt.NoFocus
+                        enabled: view.splitPickerPresetIndex >= 0
+                        implicitHeight: 30
+                        topPadding: 5
+                        bottomPadding: 5
+                        leftPadding: 10
+                        rightPadding: 10
+                        font.pixelSize: 13
+                        onClicked: view.renameSelectedSplitPreset()
+                    }
+
+                    Button {
+                        text: qsTr("Delete")
+                        focusPolicy: Qt.NoFocus
+                        enabled: view.splitPickerPresetIndex >= 0
+                        implicitHeight: 30
+                        topPadding: 5
+                        bottomPadding: 5
+                        leftPadding: 10
+                        rightPadding: 10
+                        font.pixelSize: 13
+                        onClicked: view.deleteSelectedSplitPreset()
+                    }
+                }
             }
         }
     }
@@ -1359,6 +1677,7 @@ Item {
     Popup {
         id: sessionStopDialog
         property int closeAction: 0
+        property bool confirmSleep: false
         parent: Overlay.overlay
         x: Math.round((root.width - width) / 2)
         y: Math.round((root.height - height) / 2)
@@ -1366,11 +1685,13 @@ Item {
         padding: 30
         onAboutToShow: {
             closeAction = 0;
+            confirmSleep = false;
             sessionStopDialogActive = true;
             view.updateOverlayInteractionActive();
         }
         onClosed: {
             view.releaseInput();
+            confirmSleep = false;
             sessionStopDialogActive = false;
             view.updateOverlayInteractionActive();
             if (closeAction)
@@ -1392,6 +1713,14 @@ Item {
                 font.pixelSize: 20
             }
 
+            Label {
+                Layout.alignment: Qt.AlignCenter
+                visible: sessionStopDialog.confirmSleep && Chiaki.settings.brotherSafeDisconnect
+                text: qsTr("Press Confirm Sleep to put the console to sleep, or Cancel/No to disconnect without sleeping.")
+                font.pixelSize: 15
+                opacity: 0.85
+            }
+
             RowLayout {
                 Layout.topMargin: 30
                 Layout.alignment: Qt.AlignCenter
@@ -1402,15 +1731,19 @@ Item {
                     Layout.preferredWidth: 200
                     Layout.minimumHeight: 80
                     Layout.maximumHeight: 80
-                    text: qsTr("Sleep")
+                    text: sessionStopDialog.confirmSleep ? qsTr("Confirm Sleep") : qsTr("Sleep")
                     font.pixelSize: 24
                     Material.roundedScale: Material.SmallScale
                     Material.background: activeFocus ? parent.Material.accent : undefined
                     KeyNavigation.right: noButton
                     Keys.onReturnPressed: clicked()
                     Keys.onEscapePressed: sessionStopDialog.close()
-                    onVisibleChanged: if (visible) view.grabInput(sleepButton)
+                    onVisibleChanged: if (visible) view.grabInput(noButton)
                     onClicked: {
+                        if (Chiaki.settings.brotherSafeDisconnect && !sessionStopDialog.confirmSleep) {
+                            sessionStopDialog.confirmSleep = true;
+                            return;
+                        }
                         sessionStopDialog.closeAction = 1;
                         sessionStopDialog.close();
                     }
@@ -1421,7 +1754,7 @@ Item {
                     Layout.preferredWidth: 200
                     Layout.minimumHeight: 80
                     Layout.maximumHeight: 80
-                    text: qsTr("No")
+                    text: sessionStopDialog.confirmSleep ? qsTr("Cancel") : qsTr("No")
                     font.pixelSize: 24
                     Material.roundedScale: Material.SmallScale
                     Material.background: activeFocus ? parent.Material.accent : undefined
@@ -1429,6 +1762,7 @@ Item {
                     Keys.onReturnPressed: clicked()
                     Keys.onEscapePressed: sessionStopDialog.close()
                     onClicked: {
+                        sessionStopDialog.confirmSleep = false;
                         sessionStopDialog.closeAction = 2;
                         sessionStopDialog.close();
                     }
@@ -1440,8 +1774,9 @@ Item {
     Window {
         id: separateSessionStopWindow
         property int closeAction: 0
+        property bool confirmSleep: false
         readonly property int dialogWidth: 700
-        readonly property int dialogHeight: 260
+        readonly property int dialogHeight: 330
         visible: false
         flags: Qt.Dialog | Qt.FramelessWindowHint
         color: "transparent"
@@ -1455,11 +1790,13 @@ Item {
         onVisibleChanged: {
             if (visible) {
                 closeAction = 0;
+                confirmSleep = false;
                 view.updateSeparateDialogGeometry(width, height);
                 requestActivate();
-                view.grabInput(separateSleepButton);
+                view.grabInput(separateNoButton);
             } else {
                 view.releaseInput();
+                confirmSleep = false;
                 if (closeAction)
                     Chiaki.stopSession(closeAction === 1);
             }
@@ -1491,6 +1828,14 @@ Item {
                 font.pixelSize: 20
             }
 
+            Label {
+                Layout.alignment: Qt.AlignCenter
+                visible: separateSessionStopWindow.confirmSleep && Chiaki.settings.brotherSafeDisconnect
+                text: qsTr("Press Confirm Sleep to put the console to sleep, or Cancel/No to disconnect without sleeping.")
+                font.pixelSize: 15
+                opacity: 0.85
+            }
+
             RowLayout {
                 Layout.topMargin: 30
                 Layout.alignment: Qt.AlignCenter
@@ -1501,7 +1846,7 @@ Item {
                     Layout.preferredWidth: 200
                     Layout.minimumHeight: 80
                     Layout.maximumHeight: 80
-                    text: qsTr("Sleep")
+                    text: separateSessionStopWindow.confirmSleep ? qsTr("Confirm Sleep") : qsTr("Sleep")
                     font.pixelSize: 24
                     Material.roundedScale: Material.SmallScale
                     Material.background: activeFocus ? parent.Material.accent : undefined
@@ -1509,6 +1854,10 @@ Item {
                     Keys.onReturnPressed: clicked()
                     Keys.onEscapePressed: separateSessionStopWindow.visible = false
                     onClicked: {
+                        if (Chiaki.settings.brotherSafeDisconnect && !separateSessionStopWindow.confirmSleep) {
+                            separateSessionStopWindow.confirmSleep = true;
+                            return;
+                        }
                         separateSessionStopWindow.closeAction = 1;
                         separateSessionStopWindow.visible = false;
                     }
@@ -1519,7 +1868,7 @@ Item {
                     Layout.preferredWidth: 200
                     Layout.minimumHeight: 80
                     Layout.maximumHeight: 80
-                    text: qsTr("No")
+                    text: separateSessionStopWindow.confirmSleep ? qsTr("Cancel") : qsTr("No")
                     font.pixelSize: 24
                     Material.roundedScale: Material.SmallScale
                     Material.background: activeFocus ? parent.Material.accent : undefined
@@ -1527,6 +1876,7 @@ Item {
                     Keys.onReturnPressed: clicked()
                     Keys.onEscapePressed: separateSessionStopWindow.visible = false
                     onClicked: {
+                        separateSessionStopWindow.confirmSleep = false;
                         separateSessionStopWindow.closeAction = 2;
                         separateSessionStopWindow.visible = false;
                     }
@@ -1732,6 +2082,11 @@ Item {
 
         function onSplitPickerOpenChanged() {
             view.handleSplitPickerOpenChanged();
+        }
+
+        function onSplitCropPresetsChanged() {
+            if (view.splitPickerPresetIndex >= Chiaki.window.splitCropPresets.length)
+                view.splitPickerPresetIndex = -1;
         }
 
         function onMenuRequested() {

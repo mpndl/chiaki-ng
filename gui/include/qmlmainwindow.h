@@ -68,10 +68,13 @@ class QmlMainWindow : public QWindow
     Q_PROPERTY(int runtimeRendererBackend READ runtimeRendererBackend CONSTANT)
     Q_PROPERTY(double queueDepthAverage READ queueDepthAverage NOTIFY queueDepthAverageChanged)
     Q_PROPERTY(double pendingFrameAge READ pendingFrameAge NOTIFY pendingFrameAgeChanged)
+    Q_PROPERTY(double videoFps READ videoFps NOTIFY videoFpsChanged)
     Q_PROPERTY(bool splitCropEnabled READ splitCropEnabled WRITE setSplitCropEnabled NOTIFY splitCropEnabledChanged)
     Q_PROPERTY(QRectF splitCropRect READ splitCropRect WRITE setSplitCropRect NOTIFY splitCropRectChanged)
     Q_PROPERTY(bool splitCropFill READ splitCropFill WRITE setSplitCropFill NOTIFY splitCropFillChanged)
     Q_PROPERTY(bool splitPickerOpen READ splitPickerOpen WRITE setSplitPickerOpen NOTIFY splitPickerOpenChanged)
+    Q_PROPERTY(QVariantList splitCropPresets READ splitCropPresets NOTIFY splitCropPresetsChanged)
+    Q_PROPERTY(bool splitPeekActive READ splitPeekActive NOTIFY splitPeekActiveChanged)
 
 public:
     enum class UpdateRequestReason {
@@ -139,9 +142,19 @@ public:
     bool splitPickerOpen() const;
     void setSplitPickerOpen(bool open);
     Q_INVOKABLE void applySplitCropRegion(qreal x, qreal y, qreal width, qreal height, bool fill);
+    QVariantList splitCropPresets() const;
+    Q_INVOKABLE bool applySplitCropPreset(int index);
+    Q_INVOKABLE int saveSplitCropPreset(const QString &name, qreal x, qreal y, qreal width, qreal height, bool fill);
+    Q_INVOKABLE bool updateSplitCropPreset(int index, qreal x, qreal y, qreal width, qreal height, bool fill);
+    Q_INVOKABLE bool renameSplitCropPreset(int index, const QString &name);
+    Q_INVOKABLE bool deleteSplitCropPreset(int index);
+    Q_INVOKABLE void cycleSplitCropPreset();
+    bool splitPeekActive() const;
+    void setSplitPeekActive(bool active);
 
     double queueDepthAverage() const;
     double pendingFrameAge() const;
+    double videoFps() const { return video_fps; }
     QString describePlaceboDiscardReason(qint64 now_us) const;
 
     bool amdCard() const;
@@ -163,6 +176,7 @@ public:
 
     Q_INVOKABLE void grabInput();
     Q_INVOKABLE void releaseInput();
+    Q_INVOKABLE void showToast(const QString &message);
     Q_INVOKABLE void requestOverlayUpdate();
     Q_INVOKABLE void setOverlayInteractionActive(bool active);
     Q_INVOKABLE void setStatsOverlayActive(bool active);
@@ -195,12 +209,16 @@ signals:
     void directStreamChanged();
     void queueDepthAverageChanged();
     void pendingFrameAgeChanged();
+    void videoFpsChanged();
     void loadingTransitionCompleteChanged();
     void statsOverlayActiveChanged();
     void splitCropEnabledChanged();
     void splitCropRectChanged();
     void splitCropFillChanged();
     void splitPickerOpenChanged();
+    void splitCropPresetsChanged();
+    void splitPeekActiveChanged();
+    void toastRequested(const QString &message);
 
 private:
     friend class BufferedPlaybackPacerThread;
@@ -284,6 +302,13 @@ private:
     void refreshPendingFrameAge();
     void snapshotPendingFrame();
     bool handleShortcut(QKeyEvent *event);
+    bool handleSplitPeekKey(QKeyEvent *event);
+    bool textInputHasFocus() const;
+    void startMouseToStickCapture();
+    void releaseMouseToStickCapture(const char *reason);
+    bool handleMouseToStickEvent(QMouseEvent *mouse_event);
+    void updateMouseToStickMotion(const QPointF &delta);
+    void decayMouseToStick();
     bool event(QEvent *event) override;
     QObject *focusObject() const override;
     void updateQueueDepthAverage(int depth);
@@ -350,6 +375,7 @@ private:
     QRectF split_crop_rect = QRectF(0.25, 0.50, 0.50, 0.50); // bottom 16:9 center
     bool split_crop_fill = false;      // false = fit/keep aspect, true = fill/stretch
     bool split_picker_open = false;    // picker shows full uncropped frame
+    bool split_peek_active = false;    // hold-to-peek temporarily shows full uncropped frame
 
     QmlBackend *backend = {};
     StreamSession *session = {};
@@ -357,6 +383,20 @@ private:
     std::atomic<double> queue_depth_average{0.0};
     QAtomicInteger<int> queue_depth_cached = 0;
     double pending_frame_age = 0.0;
+    double video_fps = 0.0;
+    qint64 video_fps_window_start_us = 0;
+    quint64 video_fps_frame_count = 0;
+
+    // Experimental mouse-to-right-stick capture state (GUI thread only).
+    bool mouse_stick_captured = false;
+    bool mouse_stick_wayland = false;
+    bool mouse_stick_last_valid = false;
+    QPointF mouse_stick_last_pos;
+    double mouse_stick_x = 0.0;
+    double mouse_stick_y = 0.0;
+    uint8_t mouse_stick_l2 = 0;
+    uint8_t mouse_stick_r2 = 0;
+    QTimer *mouse_stick_decay_timer = nullptr;
     uint64_t last_placebo_reset_ts = 0;
     uint64_t pending_frame_stored_us = 0;
     mutable QMutex pending_frame_age_mutex;

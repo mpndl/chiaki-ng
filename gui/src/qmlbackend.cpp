@@ -32,6 +32,7 @@
 #include <QDesktopServices>
 #include <QtConcurrent>
 #include <QTimer>
+#include <iterator>
 
 extern "C" {
 #include <chiaki/time.h>
@@ -323,7 +324,16 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
             window,
             &QmlMainWindow::updateVulkanDeferredSwap,
             Qt::QueuedConnection);
+    connect(settings_qml, &QmlSettings::qualityPresetApplied, this, [this](const QString &) {
+        if (this->window)
+            this->window->showToast(tr("Profile updated"));
+    });
+    connect(settings_qml, &QmlSettings::autoReconnectEnabledChanged, this, [this]() {
+        if (!this->settings->GetAutoReconnectEnabled() && auto_reconnect_active)
+            cancelAutoReconnect();
+    });
     connect(settings_qml, &QmlSettings::streamMenuEnabledChanged, this, &QmlBackend::updateStreamShortcut);
+    connect(settings_qml, &QmlSettings::disableControllerStreamMenuShortcutChanged, this, &QmlBackend::updateStreamShortcut);
     connect(settings_qml, &QmlSettings::streamMenuShortcut1Changed, this, &QmlBackend::updateStreamShortcut);
     connect(settings_qml, &QmlSettings::streamMenuShortcut2Changed, this, &QmlBackend::updateStreamShortcut);
     connect(settings_qml, &QmlSettings::streamMenuShortcut3Changed, this, &QmlBackend::updateStreamShortcut);
@@ -356,6 +366,24 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     wakeup_start_timer->setSingleShot(true);
     wakeup_resend_timer = new QTimer(this);
     wakeup_resend_timer->setInterval(WAKEUP_RESEND_MS);
+    auto_reconnect_timer = new QTimer(this);
+    auto_reconnect_timer->setSingleShot(true);
+    connect(auto_reconnect_timer, &QTimer::timeout, this, &QmlBackend::attemptAutoReconnect);
+    auto_reconnect_countdown_timer = new QTimer(this);
+    auto_reconnect_countdown_timer->setInterval(1000);
+    connect(auto_reconnect_countdown_timer, &QTimer::timeout, this, [this]() {
+        if (!auto_reconnect_active || auto_reconnect_in_flight) {
+            auto_reconnect_countdown_timer->stop();
+            return;
+        }
+        if (auto_reconnect_countdown > 1)
+            auto_reconnect_countdown--;
+        else {
+            auto_reconnect_countdown = 0;
+            auto_reconnect_countdown_timer->stop();
+        }
+        emit autoReconnectChanged();
+    });
     if(autoConnect() && !auto_connect_nickname.isEmpty())
     {
         connect(psn_auto_connect_timer, &QTimer::timeout, this, [this]
@@ -506,6 +534,15 @@ bool QmlBackend::prepareFrameForPresentation(ChiakiFfmpegFrame &frame, bool use_
 
 QmlBackend::~QmlBackend()
 {
+    if (auto_reconnect_timer)
+        auto_reconnect_timer->stop();
+    if (auto_reconnect_countdown_timer)
+        auto_reconnect_countdown_timer->stop();
+    auto_reconnect_active = false;
+    auto_reconnect_in_flight = false;
+    auto_reconnect_attempt = 0;
+    auto_reconnect_countdown = 0;
+    session_from_auto_reconnect = false;
     teardownSession();
 #ifdef CHIAKI_HAVE_WEBENGINE
     if(request_interceptor)
@@ -567,9 +604,133 @@ void QmlBackend::updateAudioVolume()
         session->SetAudioVolume(settings->GetAudioVolume());
 }
 
+void QmlBackend::resetAutoReconnectState()
+{
+    if (auto_reconnect_timer)
+        auto_reconnect_timer->stop();
+    if (auto_reconnect_countdown_timer)
+        auto_reconnect_countdown_timer->stop();
+    const bool was_active = auto_reconnect_active;
+    auto_reconnect_active = false;
+    auto_reconnect_in_flight = false;
+    auto_reconnect_attempt = 0;
+    auto_reconnect_countdown = 0;
+    auto_reconnect_last_error.clear();
+    session_from_auto_reconnect = false;
+    if (was_active)
+        emit autoReconnectChanged();
+}
+
+void QmlBackend::cancelAutoReconnectInternal(bool notify)
+{
+    const bool was_active = auto_reconnect_active;
+    const bool had_attempt_session = session_from_auto_reconnect && session;
+    resetAutoReconnectState();
+    if (had_attempt_session && session) {
+        session_stop_intended = true;
+        session->Stop();
+    }
+    if (was_active && notify && window)
+        window->showToast(tr("Auto-reconnect cancelled"));
+}
+
+void QmlBackend::cancelAutoReconnect()
+{
+    cancelAutoReconnectInternal(true);
+}
+
+bool QmlBackend::isReconnectableQuitReason(ChiakiQuitReason reason) const
+{
+    switch (reason) {
+    case CHIAKI_QUIT_REASON_STOPPED:
+    case CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_SHUTDOWN:
+    case CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_IN_USE:
+    case CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_CRASH:
+    case CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_VERSION_MISMATCH:
+    case CHIAKI_QUIT_REASON_PSN_REGIST_FAILED:
+        return false;
+    default:
+        return chiaki_quit_reason_is_error(reason);
+    }
+}
+
+void QmlBackend::scheduleNextAutoReconnect()
+{
+    static const int delays_s[] = { 2, 4, 6, 10, 15 };
+    if (!auto_reconnect_active)
+        return;
+    if (auto_reconnect_attempt >= static_cast<int>(std::size(delays_s))) {
+        const QString last_error = auto_reconnect_last_error;
+        resetAutoReconnectState();
+        if (window)
+            window->showToast(tr("Auto-reconnect failed"));
+        if (!last_error.isEmpty())
+            emit sessionError(tr("Session has quit"), last_error);
+        return;
+    }
+
+    auto_reconnect_attempt++;
+    auto_reconnect_in_flight = false;
+    auto_reconnect_countdown = delays_s[auto_reconnect_attempt - 1];
+    if (auto_reconnect_timer)
+        auto_reconnect_timer->start(auto_reconnect_countdown * 1000);
+    if (auto_reconnect_countdown_timer)
+        auto_reconnect_countdown_timer->start();
+    qCInfo(chiakiGui) << "Auto-reconnect attempt" << auto_reconnect_attempt
+                      << "scheduled in" << auto_reconnect_countdown << "s";
+    emit autoReconnectChanged();
+}
+
+void QmlBackend::finishAutoReconnectAttemptFailure(const QString &message)
+{
+    if (!auto_reconnect_active)
+        return;
+    if (!message.isEmpty())
+        auto_reconnect_last_error = message;
+    auto_reconnect_in_flight = false;
+    session_from_auto_reconnect = false;
+    scheduleNextAutoReconnect();
+}
+
+void QmlBackend::attemptAutoReconnect()
+{
+    if (!auto_reconnect_active || auto_reconnect_in_flight)
+        return;
+    if (!settings->GetAutoReconnectEnabled()) {
+        cancelAutoReconnectInternal(false);
+        return;
+    }
+    if (session) {
+        cancelAutoReconnectInternal(false);
+        return;
+    }
+
+    if (auto_reconnect_countdown_timer)
+        auto_reconnect_countdown_timer->stop();
+    auto_reconnect_countdown = 0;
+    auto_reconnect_in_flight = true;
+    emit autoReconnectChanged();
+
+    qCInfo(chiakiGui) << "Auto-reconnect attempt" << auto_reconnect_attempt << "starting";
+    wakeup_start = false;
+    wakeup_nickname.clear();
+    if (wakeup_start_timer)
+        wakeup_start_timer->stop();
+    if (wakeup_resend_timer)
+        wakeup_resend_timer->stop();
+    if (!session_info.duid.isEmpty()) {
+        session_info.psn_token = settings->GetPsnAuthToken();
+        session_info.psn_account_id = settings->GetPsnAccountId();
+    }
+    createSession(session_info);
+}
+
 void QmlBackend::goToSleep()
 {
     qCInfo(chiakiGui) << "About to sleep";
+    resetAutoReconnectState();
+    session_stop_intended = true;
+    session_go_home_requested = false;
     if (session) {
         if (this->settings->GetSuspendAction() == SuspendAction::Sleep)
             session->GoToBed();
@@ -625,6 +786,7 @@ QList<QmlController*> QmlBackend::qmlControllers() const
 
 void QmlBackend::profileChanged()
 {
+    resetAutoReconnectState();
     QString profile = settings->GetCurrentProfile();
     Settings *settings_copy = new Settings(profile);
     if(settings_allocd)
@@ -753,6 +915,9 @@ void QmlBackend::checkNickname(QString nickname)
     if(!settings->GetNicknameRegisteredHostRegistered(nickname))
     {
         emit error(tr("PS4 Console Unregistered"), tr("Can't proceed...please register your PS4 console locally"));
+        session_stop_intended = true;
+        session_go_home_requested = false;
+        resetAutoReconnectState();
         session->Stop();
     }
 }
@@ -893,11 +1058,24 @@ bool QmlBackend::autoConnect() const
 
 void QmlBackend::psnCancel(bool stop_thread)
 {
-    session->CancelPsnConnection(stop_thread);
+    if (session)
+        session->CancelPsnConnection(stop_thread);
 }
 
 void QmlBackend::checkPsnConnection(const ChiakiErrorCode &err)
 {
+    auto handle_failure = [this](const QString &message) {
+        if (auto_reconnect_active && auto_reconnect_in_flight && session_from_auto_reconnect) {
+            const bool had_session = session != nullptr;
+            teardownSession();
+            if (had_session)
+                emit sessionChanged(nullptr);
+            finishAutoReconnectAttemptFailure(message);
+            return;
+        }
+        teardownSession();
+        setDiscoveryEnabled(true);
+    };
     switch(err)
     {
         case CHIAKI_ERR_SUCCESS:
@@ -906,29 +1084,30 @@ void QmlBackend::checkPsnConnection(const ChiakiErrorCode &err)
             break;
         case CHIAKI_ERR_HOST_DOWN:
             setConnectState(PsnConnectState::ConnectFailedStart);
-            teardownSession();
-            setDiscoveryEnabled(true);
+            handle_failure(tr("PSN connection failed: console is unavailable"));
             break;
         case CHIAKI_ERR_HOST_UNREACH:
             setConnectState(PsnConnectState::ConnectFailedConsoleUnreachable);
-            teardownSession();
-            setDiscoveryEnabled(true);
+            handle_failure(tr("PSN connection failed: console is unreachable"));
             break;
         default:
             setConnectState(PsnConnectState::ConnectFailed);
-            teardownSession();
-            setDiscoveryEnabled(true);
+            handle_failure(tr("PSN connection failed"));
             break;
     }
 }
 
 void QmlBackend::psnSessionStart()
 {
+    if (!session)
+        return;
     startSession(true);
 }
 
 void QmlBackend::startSession(bool emit_session_changed)
 {
+    if (!session)
+        return;
     if (window)
         window->armVerbosePlaceboQuietWindow();
 
@@ -943,9 +1122,13 @@ void QmlBackend::startSession(bool emit_session_changed)
             window->resetPlaceboQueue();
             window->requestOverlayUpdate();
         }
+        const QString message = tr("Failed to start Stream Session: %1").arg(e.what());
         teardownSession();
         emit sessionChanged(nullptr);
-        emit error(tr("Stream failed"), tr("Failed to start Stream Session: %1").arg(e.what()));
+        if (auto_reconnect_active && auto_reconnect_in_flight)
+            finishAutoReconnectAttemptFailure(message);
+        else
+            emit error(tr("Stream failed"), message);
         return;
     }
 
@@ -970,6 +1153,8 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     }
 
     session_info = connect_info;
+    session_stop_intended = false;
+    session_go_home_requested = false;
     window->setStreamMaxFPS(connect_info.video_profile.max_fps);
     disable_zero_copy = !settings->GetUseZeroCopy();
     {
@@ -1113,12 +1298,18 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             qCInfo(chiakiGui) << "Falling back to software decoder";
     }
 
+    const bool from_auto_reconnect = auto_reconnect_active && auto_reconnect_in_flight;
     try {
         session = new StreamSession(session_info, this);
     } catch (const Exception &e) {
-        emit error(tr("Stream failed"), tr("Failed to initialize Stream Session: %1").arg(e.what()));
+        const QString message = tr("Failed to initialize Stream Session: %1").arg(e.what());
+        if (from_auto_reconnect)
+            finishAutoReconnectAttemptFailure(message);
+        else
+            emit error(tr("Stream failed"), message);
         return;
     }
+    session_from_auto_reconnect = from_auto_reconnect;
 
     connect(session, &StreamSession::FfmpegFrameAvailable, frame_thread->parent(), [this, use_opengl_renderer]() {
         ChiakiFfmpegDecoder *decoder = session->GetFfmpegDecoder();
@@ -1164,12 +1355,24 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         if (session != session_for_connections)
             return;
 
+        QString error_message;
         if (chiaki_quit_reason_is_error(reason)) {
-            QString m = tr("Chiaki Session has quit") + ":\n" + chiaki_quit_reason_string(reason);
+            error_message = tr("Chiaki Session has quit") + ":\n" + chiaki_quit_reason_string(reason);
             if (!reason_str.isEmpty())
-                m += "\n" + tr("Reason") + ": \"" + reason_str + "\"";
-            emit sessionError(tr("Session has quit"), m);
+                error_message += "\n" + tr("Reason") + ": \"" + reason_str + "\"";
         }
+
+        const bool was_reconnect_attempt = auto_reconnect_active && auto_reconnect_in_flight;
+        const bool intentional = session_stop_intended || session_go_home_requested;
+        const bool should_reconnect = !intentional && !was_reconnect_attempt &&
+            settings->GetAutoReconnectEnabled() && isReconnectableQuitReason(reason);
+        const bool continuing_reconnect = (was_reconnect_attempt && !intentional) || should_reconnect;
+
+        if (was_reconnect_attempt && intentional)
+            resetAutoReconnectState();
+
+        if (!continuing_reconnect && chiaki_quit_reason_is_error(reason))
+            emit sessionError(tr("Session has quit"), error_message);
 
         chiaki_log_mutex.lock();
         chiaki_log_ctx = nullptr;
@@ -1193,6 +1396,22 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         else
             windows_wake_sleep->setWakeState(WindowsWakeState::Sleeping);
 #endif
+
+        if (was_reconnect_attempt && !intentional) {
+            finishAutoReconnectAttemptFailure(error_message);
+        } else if (should_reconnect) {
+            auto_reconnect_active = true;
+            auto_reconnect_in_flight = false;
+            auto_reconnect_attempt = 0;
+            auto_reconnect_countdown = 0;
+            auto_reconnect_last_error = error_message;
+            session_from_auto_reconnect = false;
+            qCInfo(chiakiGui) << "Session lost unexpectedly:" << chiaki_quit_reason_string(reason)
+                              << "- starting auto-reconnect";
+            scheduleNextAutoReconnect();
+        } else if (auto_reconnect_active) {
+            resetAutoReconnectState();
+        }
     });
 
     connect(session, &StreamSession::LoginPINRequested, this, [this, connect_info](bool incorrect) {
@@ -1219,8 +1438,15 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         if (session != session_for_connections)
             return;
 
-        if (session_for_connections->IsConnected())
+        if (session_for_connections->IsConnected()) {
             setDiscoveryEnabled(false);
+            if (auto_reconnect_active) {
+                const bool was_auto = session_from_auto_reconnect;
+                resetAutoReconnectState();
+                if (was_auto && window)
+                    window->showToast(tr("Reconnected"));
+            }
+        }
     });
     chiaki_log_mutex.lock();
     chiaki_log_ctx = session->GetChiakiLog();
@@ -1255,8 +1481,10 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 
 bool QmlBackend::closeRequested()
 {
-    if (!session)
+    if (!session) {
+        resetAutoReconnectState();
         return true;
+    }
 
     bool stop = true;
     if (session->IsConnected()) {
@@ -1273,8 +1501,12 @@ bool QmlBackend::closeRequested()
         }
     }
 
-    if (stop)
+    if (stop) {
+        session_stop_intended = true;
+        session_go_home_requested = false;
+        resetAutoReconnectState();
         session->Stop();
+    }
 
     return false;
 }
@@ -1533,6 +1765,14 @@ void QmlBackend::setWebEngineHints(QQuickWebEngineProfile *profile)
 void QmlBackend::connectToHost(int index, QString nickname)
 {
     window->setWindowAdjustable(false);
+    if (auto_reconnect_active) {
+        const bool in_flight_with_session = auto_reconnect_in_flight && session;
+        cancelAutoReconnectInternal(false);
+        if (in_flight_with_session) {
+            window->setWindowAdjustable(true);
+            return;
+        }
+    }
     auto server = displayServerAt(index);
     if (!server.valid)
         return;
@@ -1655,6 +1895,10 @@ void QmlBackend::connectToHost(int index, QString nickname)
 
 void QmlBackend::stopSession(bool sleep)
 {
+    resetAutoReconnectState();
+    session_stop_intended = true;
+    session_go_home_requested = false;
+    session_from_auto_reconnect = false;
     if (!session)
         return;
 
@@ -1677,7 +1921,9 @@ void QmlBackend::sessionGoHome()
 {
     if (!session)
         return;
-
+    resetAutoReconnectState();
+    session_go_home_requested = true;
+    session_from_auto_reconnect = false;
     session->GoHome();
 }
 
@@ -1856,7 +2102,7 @@ void QmlBackend::setIsAppActive()
 
 uint32_t QmlBackend::getStreamShortcut() const
 {
-    if(!settings->GetStreamMenuEnabled())
+    if(!settings->GetStreamMenuEnabled() || settings->GetDisableControllerStreamMenuShortcut())
         return 0;
 	uint32_t stream_menu_shortcut1 = settings->GetStreamMenuShortcut1();
 	if(stream_menu_shortcut1 > 0)

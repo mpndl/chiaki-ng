@@ -176,11 +176,63 @@ Pane {
         }
     }
 
+    Rectangle {
+        id: qualityPresetBar
+        anchors {
+            top: toolBar.bottom
+            left: parent.left
+            right: parent.right
+        }
+        height: 64
+        color: Qt.rgba(0, 0, 0, 0.18)
+
+        RowLayout {
+            anchors {
+                fill: parent
+                leftMargin: 20
+                rightMargin: 20
+            }
+            spacing: 12
+
+            Label {
+                text: qsTr("Quality presets (PS5):")
+                font.bold: true
+                font.pixelSize: 16
+            }
+
+            Button {
+                id: homeQualityPreset
+                text: qsTr("Home (Local)\n1080p60 · 50 Mbps · H.265")
+                focusPolicy: Qt.NoFocus
+                onClicked: Chiaki.settings.applyQualityPreset("home")
+                Material.roundedScale: Material.SmallScale
+            }
+
+            Button {
+                id: remoteQualityPreset
+                text: qsTr("Remote Balanced (Remote)\n1080p60 · 20 Mbps · H.265")
+                focusPolicy: Qt.NoFocus
+                onClicked: Chiaki.settings.applyQualityPreset("remote_balanced")
+                Material.roundedScale: Material.SmallScale
+            }
+
+            Button {
+                id: busyWifiQualityPreset
+                text: qsTr("Busy Wi-Fi (Remote)\n720p60 · 12 Mbps · H.265")
+                focusPolicy: Qt.NoFocus
+                onClicked: Chiaki.settings.applyQualityPreset("busy_wifi")
+                Material.roundedScale: Material.SmallScale
+            }
+
+            Item { Layout.fillWidth: true }
+        }
+    }
+
     ListView {
         id: hostsView
         keyNavigationWraps: true
         anchors {
-            top: toolBar.bottom
+            top: qualityPresetBar.bottom
             left: parent.left
             right: parent.right
             bottom: parent.bottom

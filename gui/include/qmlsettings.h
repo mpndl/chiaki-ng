@@ -31,7 +31,15 @@ class QmlSettings : public QObject
     Q_PROPERTY(int echoSuppressLevel READ echoSuppressLevel WRITE setEchoSuppressLevel NOTIFY echoSuppressLevelChanged)
 #endif
     Q_PROPERTY(bool showStreamStats READ showStreamStats WRITE setShowStreamStats NOTIFY showStreamStatsChanged)
+    Q_PROPERTY(bool compactStatsEnabled READ compactStatsEnabled WRITE setCompactStatsEnabled NOTIFY compactStatsEnabledChanged)
+    Q_PROPERTY(bool autoReconnectEnabled READ autoReconnectEnabled WRITE setAutoReconnectEnabled NOTIFY autoReconnectEnabledChanged)
     Q_PROPERTY(bool streamerMode READ streamerMode WRITE setStreamerMode NOTIFY streamerModeChanged)
+    Q_PROPERTY(bool brotherSafeDisconnect READ brotherSafeDisconnect WRITE setBrotherSafeDisconnect NOTIFY brotherSafeDisconnectChanged)
+    Q_PROPERTY(bool disableControllerStreamMenuShortcut READ disableControllerStreamMenuShortcut WRITE setDisableControllerStreamMenuShortcut NOTIFY disableControllerStreamMenuShortcutChanged)
+    Q_PROPERTY(float colorBrightness READ colorBrightness WRITE setColorBrightness NOTIFY colorBrightnessChanged)
+    Q_PROPERTY(float colorContrast READ colorContrast WRITE setColorContrast NOTIFY colorContrastChanged)
+    Q_PROPERTY(float colorGamma READ colorGamma WRITE setColorGamma NOTIFY colorGammaChanged)
+    Q_PROPERTY(float colorSaturation READ colorSaturation WRITE setColorSaturation NOTIFY colorSaturationChanged)
     Q_PROPERTY(float hapticOverride READ hapticOverride WRITE setHapticOverride NOTIFY hapticOverrideChanged)
     Q_PROPERTY(int displayTargetContrast READ displayTargetContrast WRITE setDisplayTargetContrast NOTIFY displayTargetContrastChanged)
     Q_PROPERTY(int displayTargetPeak READ displayTargetPeak WRITE setDisplayTargetPeak NOTIFY displayTargetPeakChanged)
@@ -81,6 +89,11 @@ class QmlSettings : public QObject
     Q_PROPERTY(QString psnAuthTokenExpiry READ psnAuthTokenExpiry WRITE setPsnAuthTokenExpiry NOTIFY psnAuthTokenExpiryChanged)
     Q_PROPERTY(QString psnAccountId READ psnAccountId WRITE setPsnAccountId NOTIFY psnAccountIdChanged)
     Q_PROPERTY(bool mouseTouchEnabled READ mouseTouchEnabled WRITE setMouseTouchEnabled NOTIFY mouseTouchEnabledChanged)
+    Q_PROPERTY(bool mouseToStickEnabled READ mouseToStickEnabled WRITE setMouseToStickEnabled NOTIFY mouseToStickEnabledChanged)
+    Q_PROPERTY(float mouseToStickSensitivity READ mouseToStickSensitivity WRITE setMouseToStickSensitivity NOTIFY mouseToStickSensitivityChanged)
+    Q_PROPERTY(float mouseToStickDeadzone READ mouseToStickDeadzone WRITE setMouseToStickDeadzone NOTIFY mouseToStickDeadzoneChanged)
+    Q_PROPERTY(float mouseToStickSmoothing READ mouseToStickSmoothing WRITE setMouseToStickSmoothing NOTIFY mouseToStickSmoothingChanged)
+    Q_PROPERTY(bool mouseToStickInvertY READ mouseToStickInvertY WRITE setMouseToStickInvertY NOTIFY mouseToStickInvertYChanged)
     Q_PROPERTY(bool keyboardEnabled READ keyboardEnabled WRITE setKeyboardEnabled NOTIFY keyboardEnabledChanged)
     Q_PROPERTY(bool dpadTouchEnabled READ dpadTouchEnabled WRITE setDpadTouchEnabled NOTIFY dpadTouchEnabledChanged)
     Q_PROPERTY(bool iDROnFECFailureEnabled READ iDROnFECFailureEnabled WRITE setIDROnFECFailureEnabled NOTIFY iDROnFECFailureEnabledChanged)
@@ -180,8 +193,30 @@ public:
     bool showStreamStats() const;
     void setShowStreamStats(bool enabled);
 
+    bool compactStatsEnabled() const;
+    void setCompactStatsEnabled(bool enabled);
+
+    bool autoReconnectEnabled() const;
+    void setAutoReconnectEnabled(bool enabled);
+
     bool streamerMode() const;
     void setStreamerMode(bool enabled);
+
+    bool brotherSafeDisconnect() const;
+    void setBrotherSafeDisconnect(bool enabled);
+
+    bool disableControllerStreamMenuShortcut() const;
+    void setDisableControllerStreamMenuShortcut(bool enabled);
+
+    float colorBrightness() const;
+    void setColorBrightness(float brightness);
+    float colorContrast() const;
+    void setColorContrast(float contrast);
+    float colorGamma() const;
+    void setColorGamma(float gamma);
+    float colorSaturation() const;
+    void setColorSaturation(float saturation);
+    Q_INVOKABLE void resetColorAdjustments();
 
     int displayTargetContrast() const;
     void setDisplayTargetContrast(int contrast);
@@ -218,6 +253,17 @@ public:
     bool verticalDeck() const;
     void setVerticalDeck(bool vertical);
 #endif
+
+    bool mouseToStickEnabled() const;
+    void setMouseToStickEnabled(bool enabled);
+    float mouseToStickSensitivity() const;
+    void setMouseToStickSensitivity(float sensitivity);
+    float mouseToStickDeadzone() const;
+    void setMouseToStickDeadzone(float deadzone);
+    float mouseToStickSmoothing() const;
+    void setMouseToStickSmoothing(float smoothing);
+    bool mouseToStickInvertY() const;
+    void setMouseToStickInvertY(bool invert);
 
     bool buttonsByPosition() const;
     void setButtonsByPosition(bool buttonsByPosition);
@@ -610,8 +656,10 @@ public:
     Q_INVOKABLE void deleteProfile(QString profile);
     Q_INVOKABLE QString stringForDpadShortcut() const;
     Q_INVOKABLE QString stringForStreamMenuShortcut() const;
+    Q_INVOKABLE bool applyQualityPreset(const QString &preset);
 
 signals:
+    void qualityPresetApplied(const QString &name);
     void resolutionLocalPS4Changed();
     void resolutionRemotePS4Changed();
     void resolutionLocalPS5Changed();
@@ -641,7 +689,15 @@ signals:
     void hapticOverrideChanged();
     void audioVideoDisabledChanged();
     void showStreamStatsChanged();
+    void compactStatsEnabledChanged();
+    void autoReconnectEnabledChanged();
     void streamerModeChanged();
+    void brotherSafeDisconnectChanged();
+    void disableControllerStreamMenuShortcutChanged();
+    void colorBrightnessChanged();
+    void colorContrastChanged();
+    void colorGammaChanged();
+    void colorSaturationChanged();
     void fpsLocalPS4Changed();
     void fpsRemotePS4Changed();
     void fpsLocalPS5Changed();
@@ -681,6 +737,11 @@ signals:
     void psnAuthTokenExpiryChanged();
     void psnAccountIdChanged();
     void mouseTouchEnabledChanged();
+    void mouseToStickEnabledChanged();
+    void mouseToStickSensitivityChanged();
+    void mouseToStickDeadzoneChanged();
+    void mouseToStickSmoothingChanged();
+    void mouseToStickInvertYChanged();
     void keyboardEnabledChanged();
     void dpadTouchEnabledChanged();
     void dpadTouchIncrementChanged();

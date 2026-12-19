@@ -21,7 +21,11 @@ extern "C" {
 }
 
 #include <QByteArray>
+#include <QCursor>
+#include <QMouseEvent>
 #include <QPointer>
+#include <QVariantList>
+#include <QVariantMap>
 #include <QColor>
 #include <QDebug>
 #include <QElapsedTimer>
@@ -53,6 +57,7 @@ extern "C" {
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QtGlobal>
+#include <cmath>
 #include <vector>
 #include <chrono>
 #include <condition_variable>
@@ -2592,6 +2597,7 @@ QmlMainWindow::QmlMainWindow(const StreamSessionConnectInfo &connect_info)
 QmlMainWindow::~QmlMainWindow()
 {
     Q_ASSERT(!placebo_swapchain);
+    releaseMouseToStickCapture("destructor");
 
     // A normal exit isn't a crash, whether or not Vulkan showed a frame or the queued clear ran
     if (settings && render_backend == RenderBackend::Vulkan) {
@@ -2839,10 +2845,25 @@ void QmlMainWindow::armVerbosePlaceboQuietWindow()
     placebo_verbose_log_quiet_until_us.store(chiaki_time_now_monotonic_us() + 3000000, std::memory_order_relaxed);
 }
 
+void QmlMainWindow::showToast(const QString &message)
+{
+    if (message.isEmpty())
+        return;
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this, message]() {
+            emit toastRequested(message);
+        }, Qt::QueuedConnection);
+        return;
+    }
+    emit toastRequested(message);
+}
+
 void QmlMainWindow::setOverlayInteractionActive(bool active)
 {
     const int previous = overlay_interaction_active.fetchAndStoreRelaxed(active ? 1 : 0);
     if (active) {
+        setSplitPeekActive(false);
+        releaseMouseToStickCapture("overlay");
         armQuickNeedSync("overlay_interaction_active");
         scheduleUpdate(true, UpdateRequestReason::Unknown);
     } else if (previous != 0)
@@ -2908,13 +2929,20 @@ bool QmlMainWindow::splitCropEnabled() const
 void QmlMainWindow::setSplitCropEnabled(bool enabled)
 {
     bool changed = false;
+    bool peek_changed = false;
     {
         QMutexLocker locker(&split_crop_mutex);
         if (split_crop_enabled != enabled) {
             split_crop_enabled = enabled;
             changed = true;
         }
+        if (!enabled && split_peek_active) {
+            split_peek_active = false;
+            peek_changed = true;
+        }
     }
+    if (peek_changed)
+        emit splitPeekActiveChanged();
     if (changed) {
         qCInfo(chiakiGui) << "Split-screen region crop" << (enabled ? "enabled" : "disabled");
         emit splitCropEnabledChanged();
@@ -2980,20 +3008,28 @@ bool QmlMainWindow::splitPickerOpen() const
 void QmlMainWindow::setSplitPickerOpen(bool open)
 {
     bool changed = false;
+    bool peek_changed = false;
     {
         QMutexLocker locker(&split_crop_mutex);
         if (split_picker_open != open) {
             split_picker_open = open;
             changed = true;
         }
+        if (open && split_peek_active) {
+            split_peek_active = false;
+            peek_changed = true;
+        }
     }
     if (!changed)
         return;
     if (open) {
+        releaseMouseToStickCapture("split_picker");
         setCursor(Qt::ArrowCursor);
     } else if (!grab_input && has_video && settings && settings->GetHideCursor()) {
         setCursor(Qt::BlankCursor);
     }
+    if (peek_changed)
+        emit splitPeekActiveChanged();
     emit splitPickerOpenChanged();
     scheduleUpdate(true, UpdateRequestReason::Unknown);
 }
@@ -3035,6 +3071,224 @@ void QmlMainWindow::applySplitCropRegion(qreal x, qreal y, qreal width, qreal he
     scheduleUpdate(true, UpdateRequestReason::Unknown);
 }
 
+QVariantList QmlMainWindow::splitCropPresets() const
+{
+    QVariantList result;
+    if (!settings)
+        return result;
+    const QList<SplitCropPreset> presets = settings->GetSplitCropPresets();
+    result.reserve(presets.size());
+    for (const auto &preset : presets) {
+        QVariantMap entry;
+        entry.insert(QStringLiteral("name"), preset.name);
+        entry.insert(QStringLiteral("x"), preset.rect.x());
+        entry.insert(QStringLiteral("y"), preset.rect.y());
+        entry.insert(QStringLiteral("w"), preset.rect.width());
+        entry.insert(QStringLiteral("h"), preset.rect.height());
+        entry.insert(QStringLiteral("fill"), preset.fill);
+        result.append(entry);
+    }
+    return result;
+}
+
+bool QmlMainWindow::splitPeekActive() const
+{
+    QMutexLocker locker(&split_crop_mutex);
+    return split_peek_active;
+}
+
+void QmlMainWindow::setSplitPeekActive(bool active)
+{
+    bool changed = false;
+    {
+        QMutexLocker locker(&split_crop_mutex);
+        if (split_peek_active != active) {
+            if (active && (!split_crop_enabled || split_picker_open))
+                return;
+            split_peek_active = active;
+            changed = true;
+        }
+    }
+    if (changed) {
+        emit splitPeekActiveChanged();
+        scheduleUpdate(true, UpdateRequestReason::Unknown);
+    }
+}
+
+bool QmlMainWindow::applySplitCropPreset(int index)
+{
+    if (!settings)
+        return false;
+    const QList<SplitCropPreset> presets = settings->GetSplitCropPresets();
+    if (index < 0 || index >= presets.size())
+        return false;
+    const SplitCropPreset &preset = presets.at(index);
+    const QRectF clamped = clamp_split_crop_rect(preset.rect);
+    bool enabled_changed = false;
+    bool rect_changed = false;
+    bool fill_changed = false;
+    bool peek_changed = false;
+    {
+        QMutexLocker locker(&split_crop_mutex);
+        if (!split_crop_enabled) {
+            split_crop_enabled = true;
+            enabled_changed = true;
+        }
+        if (!split_crop_rect_equal(split_crop_rect, clamped)) {
+            split_crop_rect = clamped;
+            rect_changed = true;
+        }
+        if (split_crop_fill != preset.fill) {
+            split_crop_fill = preset.fill;
+            fill_changed = true;
+        }
+        if (split_peek_active) {
+            split_peek_active = false;
+            peek_changed = true;
+        }
+    }
+    settings->SetSplitCropRect(clamped);
+    settings->SetSplitCropFill(preset.fill);
+    settings->Sync();
+    if (enabled_changed)
+        emit splitCropEnabledChanged();
+    if (rect_changed)
+        emit splitCropRectChanged();
+    if (fill_changed)
+        emit splitCropFillChanged();
+    if (peek_changed)
+        emit splitPeekActiveChanged();
+    scheduleUpdate(true, UpdateRequestReason::Unknown);
+    return true;
+}
+
+int QmlMainWindow::saveSplitCropPreset(const QString &name, qreal x, qreal y, qreal width, qreal height, bool fill)
+{
+    if (!settings)
+        return -1;
+    const QString trimmed = name.trimmed();
+    if (trimmed.isEmpty()) {
+        showToast(tr("Preset name cannot be empty"));
+        return -1;
+    }
+    QList<SplitCropPreset> presets = settings->GetSplitCropPresets();
+    const QRectF clamped = clamp_split_crop_rect(QRectF(x, y, width, height));
+    int index = -1;
+    for (int i = 0; i < presets.size(); i++) {
+        if (presets.at(i).name.compare(trimmed, Qt::CaseInsensitive) == 0) {
+            index = i;
+            break;
+        }
+    }
+    if (index >= 0) {
+        presets[index].rect = clamped;
+        presets[index].fill = fill;
+        presets[index].name = trimmed;
+    } else {
+        SplitCropPreset preset;
+        preset.name = trimmed;
+        preset.rect = clamped;
+        preset.fill = fill;
+        presets.append(preset);
+        index = presets.size() - 1;
+    }
+    settings->SetSplitCropPresets(presets);
+    settings->Sync();
+    emit splitCropPresetsChanged();
+    showToast(tr("Saved split preset: %1").arg(trimmed));
+    return index;
+}
+
+bool QmlMainWindow::updateSplitCropPreset(int index, qreal x, qreal y, qreal width, qreal height, bool fill)
+{
+    if (!settings)
+        return false;
+    QList<SplitCropPreset> presets = settings->GetSplitCropPresets();
+    if (index < 0 || index >= presets.size())
+        return false;
+    presets[index].rect = clamp_split_crop_rect(QRectF(x, y, width, height));
+    presets[index].fill = fill;
+    const QString preset_name = presets.at(index).name;
+    settings->SetSplitCropPresets(presets);
+    settings->Sync();
+    emit splitCropPresetsChanged();
+    showToast(tr("Updated split preset: %1").arg(preset_name));
+    return true;
+}
+
+bool QmlMainWindow::renameSplitCropPreset(int index, const QString &name)
+{
+    if (!settings)
+        return false;
+    const QString trimmed = name.trimmed();
+    if (trimmed.isEmpty()) {
+        showToast(tr("Preset name cannot be empty"));
+        return false;
+    }
+    QList<SplitCropPreset> presets = settings->GetSplitCropPresets();
+    if (index < 0 || index >= presets.size())
+        return false;
+    for (int i = 0; i < presets.size(); i++) {
+        if (i != index && presets.at(i).name.compare(trimmed, Qt::CaseInsensitive) == 0) {
+            showToast(tr("A split preset with that name already exists"));
+            return false;
+        }
+    }
+    presets[index].name = trimmed;
+    settings->SetSplitCropPresets(presets);
+    settings->Sync();
+    emit splitCropPresetsChanged();
+    showToast(tr("Renamed split preset to: %1").arg(trimmed));
+    return true;
+}
+
+bool QmlMainWindow::deleteSplitCropPreset(int index)
+{
+    if (!settings)
+        return false;
+    QList<SplitCropPreset> presets = settings->GetSplitCropPresets();
+    if (index < 0 || index >= presets.size())
+        return false;
+    const QString preset_name = presets.at(index).name;
+    presets.removeAt(index);
+    settings->SetSplitCropPresets(presets);
+    settings->Sync();
+    emit splitCropPresetsChanged();
+    showToast(tr("Deleted split preset: %1").arg(preset_name));
+    return true;
+}
+
+void QmlMainWindow::cycleSplitCropPreset()
+{
+    if (!settings)
+        return;
+    const QList<SplitCropPreset> presets = settings->GetSplitCropPresets();
+    if (presets.isEmpty()) {
+        showToast(tr("No split presets saved"));
+        return;
+    }
+    int current = -1;
+    QRectF active_rect;
+    bool active_fill = false;
+    {
+        QMutexLocker locker(&split_crop_mutex);
+        active_rect = split_crop_rect;
+        active_fill = split_crop_fill;
+    }
+    for (int i = 0; i < presets.size(); i++) {
+        if (split_crop_rect_equal(presets.at(i).rect, active_rect) &&
+            presets.at(i).fill == active_fill) {
+            current = i;
+            break;
+        }
+    }
+    const int next = (current + 1) % presets.size();
+    if (applySplitCropPreset(next)) {
+        const QString preset_name = presets.at(next).name;
+        showToast(tr("Split preset: %1").arg(preset_name));
+    }
+}
+
 QmlMainWindow::VideoPreset QmlMainWindow::videoPreset() const
 {
     return video_preset;
@@ -3054,6 +3308,7 @@ void QmlMainWindow::setSettings(Settings *new_settings)
     bool picker_changed = false;
     bool rect_changed = false;
     bool fill_changed = false;
+    bool peek_changed = false;
     {
         QMutexLocker locker(&split_crop_mutex);
         const QRectF new_rect = settings ? clamp_split_crop_rect(settings->GetSplitCropRect())
@@ -3066,6 +3321,10 @@ void QmlMainWindow::setSettings(Settings *new_settings)
         if (split_picker_open) {
             split_picker_open = false;
             picker_changed = true;
+        }
+        if (split_peek_active) {
+            split_peek_active = false;
+            peek_changed = true;
         }
         if (!split_crop_rect_equal(split_crop_rect, new_rect)) {
             split_crop_rect = new_rect;
@@ -3080,10 +3339,13 @@ void QmlMainWindow::setSettings(Settings *new_settings)
         emit splitCropEnabledChanged();
     if (picker_changed)
         emit splitPickerOpenChanged();
+    if (peek_changed)
+        emit splitPeekActiveChanged();
     if (rect_changed)
         emit splitCropRectChanged();
     if (fill_changed)
         emit splitCropFillChanged();
+    emit splitCropPresetsChanged();
     QString profile = settings->GetCurrentProfile();
     qCCritical(chiakiGui) << "Current Profile: " << profile;
     if(profile.isEmpty())
@@ -3225,6 +3487,26 @@ void QmlMainWindow::presentFrame(ChiakiFfmpegFrame frame, int32_t frames_lost, q
 
     if (!frame.frame)
         return;
+
+    if (!startup_warmup_frame_active) {
+        const qint64 now_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
+        if (video_fps_window_start_us == 0) {
+            video_fps_window_start_us = now_us;
+            video_fps_frame_count = 0;
+        }
+        video_fps_frame_count++;
+        const qint64 elapsed_us = now_us - video_fps_window_start_us;
+        if (elapsed_us >= 1000000) {
+            const double fps = static_cast<double>(video_fps_frame_count) * 1000000.0 /
+                               static_cast<double>(elapsed_us);
+            video_fps_window_start_us = now_us;
+            video_fps_frame_count = 0;
+            if (std::abs(fps - video_fps) >= 0.05) {
+                video_fps = fps;
+                emit videoFpsChanged();
+            }
+        }
+    }
 
     if (bypass_frame_queue) {
         {
@@ -5052,10 +5334,22 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
         QMutexLocker locker(&split_crop_mutex);
         split_crop_enabled = false;
         split_picker_open = false;
+        split_peek_active = false;
         split_crop_rect = settings ? clamp_split_crop_rect(settings->GetSplitCropRect())
                                    : QRectF(0.25, 0.50, 0.50, 0.50);
         split_crop_fill = settings ? settings->GetSplitCropFill() : false;
     }
+    mouse_stick_decay_timer = new QTimer(this);
+    mouse_stick_decay_timer->setSingleShot(true);
+    mouse_stick_decay_timer->setInterval(55);
+    connect(mouse_stick_decay_timer, &QTimer::timeout, this, &QmlMainWindow::decayMouseToStick);
+
+    connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state != Qt::ApplicationActive) {
+            setSplitPeekActive(false);
+            releaseMouseToStickCapture("application_inactive");
+        }
+    });
 
     auto initOpenGLBackend = [&]() -> bool {
         QSurfaceFormat format = QSurfaceFormat::defaultFormat();
@@ -5376,14 +5670,22 @@ renderer_backend_ready:
     connect(backend, &QmlBackend::sessionChanged, this, [this, exit_app_on_stream_exit](StreamSession *s) {
         const bool preserve_startup_warmup = s && startup_warmup_preserve_next_session_change;
         startup_warmup_preserve_next_session_change = false;
+        releaseMouseToStickCapture("session_changed");
         session = s;
         stream_session_active.storeRelease(s ? 1 : 0);
+        if (video_fps != 0.0 || video_fps_frame_count != 0 || video_fps_window_start_us != 0) {
+            video_fps = 0.0;
+            video_fps_window_start_us = 0;
+            video_fps_frame_count = 0;
+            emit videoFpsChanged();
+        }
         startup_video_visible_generation.fetchAndAddRelaxed(1);
         grab_input = 0;
         if (session)
             session->BlockInput(0);
         bool picker_was_open = false;
         bool crop_was_enabled = false;
+        bool peek_was_active = false;
         {
             QMutexLocker locker(&split_crop_mutex);
             if (split_picker_open) {
@@ -5394,11 +5696,17 @@ renderer_backend_ready:
                 split_crop_enabled = false;
                 crop_was_enabled = true;
             }
+            if (split_peek_active) {
+                split_peek_active = false;
+                peek_was_active = true;
+            }
         }
         if (picker_was_open)
             emit splitPickerOpenChanged();
         if (crop_was_enabled)
             emit splitCropEnabledChanged();
+        if (peek_was_active)
+            emit splitPeekActiveChanged();
         // Only drain at session end (teardown): prevents frame_mix use-after-free.
         // At session start draining would visibly freeze the connecting UI, so the
         // queue reset below waits only for a render that is drawing queued frames.
@@ -6966,6 +7274,25 @@ void QmlMainWindow::render()
 
     struct pl_render_params params = *render_params;
     params.frame_mixer = effectiveFrameMixerConfig(&params);
+    struct pl_color_adjustment color_adjustment = pl_color_adjustment_neutral;
+    {
+        QMutexLocker locker(&placebo_state_mutex);
+        color_adjustment = pl_color_adjustment_neutral;
+        if (settings) {
+            color_adjustment.brightness = settings->GetColorBrightness();
+            color_adjustment.contrast = settings->GetColorContrast();
+            color_adjustment.gamma = settings->GetColorGamma();
+            color_adjustment.saturation = settings->GetColorSaturation();
+        }
+    }
+    const bool color_adjustment_active =
+        fabsf(color_adjustment.brightness) > 1e-4f ||
+        fabsf(color_adjustment.contrast - 1.0f) > 1e-4f ||
+        fabsf(color_adjustment.gamma - 1.0f) > 1e-4f ||
+        fabsf(color_adjustment.saturation - 1.0f) > 1e-4f;
+    params.color_adjustment = color_adjustment_active
+        ? &color_adjustment
+        : &pl_color_adjustment_neutral;
     const bool content_timed = params.frame_mixer == nullptr;
     const bool mixer_active = params.frame_mixer != nullptr;
     const bool has_settings = settings != nullptr;
@@ -7513,11 +7840,13 @@ void QmlMainWindow::render()
     bool split_picker_open_snapshot = false;
     bool split_crop_active = false;
     bool split_crop_fill_snapshot = false;
+    bool split_peek_active_snapshot = false;
     QRectF split_crop_rect_snapshot;
     {
         QMutexLocker locker(&split_crop_mutex);
         split_picker_open_snapshot = split_picker_open;
-        split_crop_active = split_crop_enabled && !split_picker_open;
+        split_peek_active_snapshot = split_peek_active;
+        split_crop_active = split_crop_enabled && !split_picker_open && !split_peek_active_snapshot;
         split_crop_fill_snapshot = split_crop_fill;
         split_crop_rect_snapshot = split_crop_rect;
     }
@@ -7769,8 +8098,8 @@ void QmlMainWindow::render()
     if (hint_frame) {
         const pl_rect2df full_target_crop = target_frame.crop;
         pl_rect2df crop = hint_frame->crop;
-        if (split_picker_open_snapshot) {
-            // Picker needs the whole uncropped frame visible.
+        if (split_picker_open_snapshot || split_peek_active_snapshot) {
+            // Picker and hold-to-peek need the whole uncropped frame visible.
             pl_rect2df_aspect_copy(&target_frame.crop, &crop, 0.0);
         } else if (split_crop_active) {
             if (split_crop_fill_snapshot) {
@@ -7929,8 +8258,189 @@ void QmlMainWindow::render()
 
 }
 
+void QmlMainWindow::startMouseToStickCapture()
+{
+    if (!settings || !settings->GetMouseToStickEnabled()) {
+        showToast(tr("Enable mouse-to-stick in Settings → Controllers first"));
+        return;
+    }
+    if (mouse_stick_captured)
+        return;
+    if (!session || !has_video || grab_input > 0 || splitPickerOpen() ||
+        overlay_interaction_active.loadAcquire() != 0 || textInputHasFocus()) {
+        showToast(tr("Mouse-to-stick is available during active gameplay"));
+        return;
+    }
+
+    mouse_stick_wayland = QGuiApplication::platformName().contains(QStringLiteral("wayland"), Qt::CaseInsensitive);
+    mouse_stick_captured = true;
+    mouse_stick_last_valid = false;
+    mouse_stick_x = 0.0;
+    mouse_stick_y = 0.0;
+    mouse_stick_l2 = 0;
+    mouse_stick_r2 = 0;
+    session->ClearMouseStick();
+
+    if (!mouse_stick_wayland) {
+        setMouseGrabEnabled(true);
+        setCursor(Qt::BlankCursor);
+        if (width() > 0 && height() > 0) {
+            const QPoint center = mapToGlobal(QPoint(width() / 2, height() / 2));
+            QCursor::setPos(center);
+            mouse_stick_last_pos = center;
+            mouse_stick_last_valid = true;
+        }
+        showToast(tr("Mouse-to-stick active — Esc releases capture"));
+    } else {
+        // Qt's Wayland client cannot reliably warp the cursor (QCursor::setPos is a no-op
+        // on GNOME Wayland) and SDL is not used for mouse input here, so do not attempt a
+        // pointer lock/grab. Relative QMouseEvent deltas still work while the pointer is
+        // over the window; the cursor may reach the screen edge. QT_QPA_PLATFORM=xcb gives
+        // the full warp + grab capture path.
+        showToast(tr("Mouse-to-stick active (Wayland: cursor may hit edge; use QT_QPA_PLATFORM=xcb)"));
+    }
+    qCInfo(chiakiGui) << "Mouse-to-stick capture enabled; platform=" << QGuiApplication::platformName()
+                      << "wayland=" << mouse_stick_wayland;
+}
+
+void QmlMainWindow::releaseMouseToStickCapture(const char *reason)
+{
+    if (!mouse_stick_captured)
+        return;
+    mouse_stick_captured = false;
+    if (mouse_stick_decay_timer)
+        mouse_stick_decay_timer->stop();
+    mouse_stick_x = 0.0;
+    mouse_stick_y = 0.0;
+    mouse_stick_l2 = 0;
+    mouse_stick_r2 = 0;
+    mouse_stick_last_valid = false;
+    if (session)
+        session->ClearMouseStick();
+    if (!mouse_stick_wayland)
+        setMouseGrabEnabled(false);
+    if (grab_input == 0 && has_video && settings && settings->GetHideCursor() && !splitPickerOpen())
+        setCursor(Qt::BlankCursor);
+    else
+        setCursor(Qt::ArrowCursor);
+    qCInfo(chiakiGui) << "Mouse-to-stick capture released:" << reason;
+}
+
+void QmlMainWindow::decayMouseToStick()
+{
+    if (!mouse_stick_captured)
+        return;
+    mouse_stick_x = 0.0;
+    mouse_stick_y = 0.0;
+    if (session)
+        session->SetMouseStickRight(0, 0);
+}
+
+void QmlMainWindow::updateMouseToStickMotion(const QPointF &delta)
+{
+    if (!mouse_stick_captured || !settings)
+        return;
+    if (delta.isNull())
+        return;
+
+    const double sensitivity = static_cast<double>(settings->GetMouseToStickSensitivity());
+    const double deadzone = static_cast<double>(settings->GetMouseToStickDeadzone());
+    const double smoothing = static_cast<double>(settings->GetMouseToStickSmoothing());
+    const bool invert_y = settings->GetMouseToStickInvertY();
+
+    double tx = delta.x() * sensitivity / 300.0;
+    double ty = delta.y() * sensitivity / 300.0;
+    if (invert_y)
+        ty = -ty;
+
+    const double magnitude = std::hypot(tx, ty);
+    if (magnitude <= deadzone || magnitude < 1e-9) {
+        tx = 0.0;
+        ty = 0.0;
+    } else if (deadzone > 0.0) {
+        const double scaled = std::min(1.0, (magnitude - deadzone) / std::max(1e-9, 1.0 - deadzone));
+        tx = tx / magnitude * scaled;
+        ty = ty / magnitude * scaled;
+    }
+    tx = std::clamp(tx, -1.0, 1.0);
+    ty = std::clamp(ty, -1.0, 1.0);
+
+    const double alpha = 1.0 - smoothing;
+    mouse_stick_x = std::clamp(mouse_stick_x + (tx - mouse_stick_x) * alpha, -1.0, 1.0);
+    mouse_stick_y = std::clamp(mouse_stick_y + (ty - mouse_stick_y) * alpha, -1.0, 1.0);
+
+    const long rx = std::lround(mouse_stick_x * 32767.0);
+    const long ry = std::lround(mouse_stick_y * 32767.0);
+    if (session)
+        session->SetMouseStickRight(static_cast<int16_t>(std::clamp(rx, -32768L, 32767L)),
+                                    static_cast<int16_t>(std::clamp(ry, -32768L, 32767L)));
+    if (mouse_stick_decay_timer)
+        mouse_stick_decay_timer->start();
+}
+
+bool QmlMainWindow::handleMouseToStickEvent(QMouseEvent *mouse_event)
+{
+    if (!mouse_stick_captured)
+        return false;
+    if (!session) {
+        releaseMouseToStickCapture("no_session");
+        return false;
+    }
+
+    switch (mouse_event->type()) {
+    case QEvent::MouseMove: {
+        const QPointF pos = mouse_event->globalPosition();
+        QPointF delta(0.0, 0.0);
+        if (mouse_stick_last_valid)
+            delta = pos - mouse_stick_last_pos;
+        mouse_stick_last_pos = pos;
+        mouse_stick_last_valid = true;
+        if (!mouse_stick_wayland && width() > 0 && height() > 0) {
+            const QPoint center = mapToGlobal(QPoint(width() / 2, height() / 2));
+            // Only warp when the real pointer moved away from the center. This avoids
+            // feeding our own warp-generated center event back into another warp.
+            if (pos != QPointF(center)) {
+                QCursor::setPos(center);
+                mouse_stick_last_pos = center;
+            } else {
+                mouse_stick_last_pos = pos;
+            }
+            mouse_stick_last_valid = true;
+        }
+        updateMouseToStickMotion(delta);
+        return true;
+    }
+    case QEvent::MouseButtonPress:
+    case QEvent::MouseButtonRelease: {
+        const bool pressed = mouse_event->type() == QEvent::MouseButtonPress;
+        if (mouse_event->button() == Qt::LeftButton)
+            mouse_stick_r2 = pressed ? 0xff : 0;
+        else if (mouse_event->button() == Qt::RightButton)
+            mouse_stick_l2 = pressed ? 0xff : 0;
+        else
+            return true;
+        session->SetMouseStickTriggers(mouse_stick_l2, mouse_stick_r2);
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
 bool QmlMainWindow::handleShortcut(QKeyEvent *event)
 {
+    if (event->modifiers() == Qt::NoModifier && event->key() == Qt::Key_Escape) {
+        if (backend && backend->autoReconnectActive()) {
+            backend->cancelAutoReconnect();
+            return true;
+        }
+        if (mouse_stick_captured) {
+            releaseMouseToStickCapture("escape");
+            showToast(tr("Mouse-to-stick off"));
+            return true;
+        }
+    }
+
     if (event->modifiers() == Qt::NoModifier) {
         switch (event->key()) {
         case Qt::Key_F11:
@@ -7947,8 +8457,17 @@ bool QmlMainWindow::handleShortcut(QKeyEvent *event)
     if (!event->modifiers().testFlag(Qt::ControlModifier))
         return false;
 
+    const bool shift = event->modifiers().testFlag(Qt::ShiftModifier);
     switch (event->key()) {
     case Qt::Key_B:
+        if (shift) {
+            if (has_video) {
+                if (splitPickerOpen())
+                    setSplitPickerOpen(false);
+                cycleSplitCropPreset();
+            }
+            return true;
+        }
         if (has_video) {
             if (splitPickerOpen())
                 setSplitPickerOpen(false);
@@ -7956,25 +8475,67 @@ bool QmlMainWindow::handleShortcut(QKeyEvent *event)
         }
         return true;
     case Qt::Key_G:
+        if (shift)
+            return false;
+        releaseMouseToStickCapture("split_picker");
         if (has_video)
             setSplitPickerOpen(!splitPickerOpen());
         return true;
     case Qt::Key_S:
+        if (shift) {
+            if (backend && backend->qmlSettings()) {
+                const bool enabled = !settings->GetCompactStatsEnabled();
+                backend->qmlSettings()->setCompactStatsEnabled(enabled);
+                showToast(enabled ? tr("Compact stats on") : tr("Compact stats off"));
+            }
+            return true;
+        }
         if (has_video)
             setVideoMode(videoMode() == VideoMode::Stretch ? VideoMode::Normal : VideoMode::Stretch);
         return true;
+    case Qt::Key_K:
+        if (!shift)
+            return false;
+        if (!settings || !settings->GetMouseToStickEnabled()) {
+            showToast(tr("Enable mouse-to-stick in Settings → Controllers first"));
+            return true;
+        }
+        if (mouse_stick_captured) {
+            releaseMouseToStickCapture("shortcut");
+            showToast(tr("Mouse-to-stick off"));
+        } else {
+            startMouseToStickCapture();
+        }
+        return true;
     case Qt::Key_Z:
+        if (shift)
+            return false;
         if (has_video)
             setVideoMode(videoMode() == VideoMode::Zoom ? VideoMode::Normal : VideoMode::Zoom);
         return true;
     case Qt::Key_M:
-        if (session)
+        if (shift) {
+            if (session) {
+                session->toggleGameAudioMute();
+                showToast(session->GetGameAudioMuted() ? tr("Game audio muted") : tr("Game audio unmuted"));
+            }
+        } else if (session)
             session->ToggleMute();
         return true;
+    case Qt::Key_V:
+        if (!shift)
+            return false;
+        if (session) {
+            session->toggleSpectatorMode();
+            showToast(session->GetSpectatorMode() ? tr("Spectator mode: controller input paused") : tr("Spectator mode off"));
+        }
+        return true;
     case Qt::Key_O:
+        releaseMouseToStickCapture("menu");
         emit menuRequested();
         return true;
     case Qt::Key_Q:
+        releaseMouseToStickCapture("quit");
 #ifndef Q_OS_MACOS
         close();
 #endif
@@ -7994,13 +8555,67 @@ bool QmlMainWindow::nvidiaCard() const
     return nvidia_card;
 }
 
+bool QmlMainWindow::textInputHasFocus() const
+{
+    if (!quick_window)
+        return false;
+    QQuickItem *item = quick_window->activeFocusItem();
+    if (!item)
+        return false;
+    const QByteArray class_name = item->metaObject()->className();
+    if (class_name.contains("TextInput") || class_name.contains("TextField") ||
+        class_name.contains("TextEdit") || class_name.contains("TextArea"))
+        return true;
+    const QVariant input_enabled = item->inputMethodQuery(Qt::ImEnabled);
+    return input_enabled.isValid() && input_enabled.toBool();
+}
+
+bool QmlMainWindow::handleSplitPeekKey(QKeyEvent *event)
+{
+    const bool backtick = event->key() == Qt::Key_QuoteLeft &&
+        !event->modifiers().testFlag(Qt::ControlModifier) &&
+        !event->modifiers().testFlag(Qt::AltModifier) &&
+        !event->modifiers().testFlag(Qt::MetaModifier);
+    if (!backtick)
+        return false;
+    if (event->isAutoRepeat())
+        return splitPeekActive();
+    if (event->type() == QEvent::KeyPress) {
+        if (splitPeekActive())
+            return true;
+        if (!splitCropEnabled() || splitPickerOpen() || grab_input > 0 ||
+            overlay_interaction_active.loadAcquire() != 0 || textInputHasFocus())
+            return false;
+        setSplitPeekActive(true);
+        return true;
+    }
+    if (event->type() == QEvent::KeyRelease) {
+        if (!splitPeekActive())
+            return false;
+        setSplitPeekActive(false);
+        return true;
+    }
+    return false;
+}
+
 bool QmlMainWindow::event(QEvent *event)
 {
+    if (event->type() == QEvent::FocusOut ||
+        event->type() == QEvent::WindowDeactivate ||
+        event->type() == QEvent::ApplicationDeactivate) {
+        setSplitPeekActive(false);
+        releaseMouseToStickCapture("focus_lost");
+    }
+    if (event->type() == QEvent::Leave && mouse_stick_captured && mouse_stick_wayland)
+        releaseMouseToStickCapture("pointer_left");
     const bool picker_open = splitPickerOpen();
     switch (event->type()) {
     case QEvent::MouseMove:
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonRelease:
+        if (mouse_stick_captured &&
+            handleMouseToStickEvent(static_cast<QMouseEvent*>(event)))
+            return true;
         if (static_cast<QMouseEvent*>(event)->source() != Qt::MouseEventNotSynthesized)
             return true;
         if (session && !grab_input && !picker_open) {
@@ -8027,11 +8642,16 @@ bool QmlMainWindow::event(QEvent *event)
         }
         break;
     case QEvent::KeyPress:
+        if (handleSplitPeekKey(static_cast<QKeyEvent*>(event)))
+            return true;
         if (handleShortcut(static_cast<QKeyEvent*>(event)))
             return true;
-    case QEvent::KeyRelease:
-        if (session && !grab_input && !picker_open) {
-            QKeyEvent *e = static_cast<QKeyEvent*>(event);
+        [[fallthrough]];
+    case QEvent::KeyRelease: {
+        QKeyEvent *e = static_cast<QKeyEvent*>(event);
+        if (handleSplitPeekKey(e))
+            return true;
+        if (session && !grab_input && !picker_open && !textInputHasFocus()) {
             if (!e->spontaneous()) {
                 QGuiApplication::sendEvent(quick_window, event);
                 return true;
@@ -8042,6 +8662,7 @@ bool QmlMainWindow::event(QEvent *event)
         }
         QGuiApplication::sendEvent(quick_window, event);
         break;
+    }
     case QEvent::TouchBegin:
     case QEvent::TouchUpdate:
     case QEvent::TouchEnd:
@@ -8052,6 +8673,7 @@ bool QmlMainWindow::event(QEvent *event)
         QGuiApplication::sendEvent(quick_window, event);
         break;
     case QEvent::Close:
+        releaseMouseToStickCapture("window_close");
         if (!backend->closeRequested()) {
             event->ignore();
             return true;

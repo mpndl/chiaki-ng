@@ -514,6 +514,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 
 	chiaki_controller_state_set_idle(&keyboard_state);
 	chiaki_controller_state_set_idle(&touch_state);
+	chiaki_controller_state_set_idle(&mouse_stick_state);
 	touch_tracker=QMap<int, uint8_t>();
 	mouse_touch_id=-1;
 	dpad_touch_id =-1;
@@ -706,6 +707,12 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 			}
 			pending_frames_lost = total;
 		}
+		const double rtt_ms = GetRttMs();
+		if(rtt_ms != last_rtt_ms)
+		{
+			last_rtt_ms = rtt_ms;
+			emit RttMsChanged();
+		}
 	});
 
 	StartAudioOutDrainThread();
@@ -820,6 +827,14 @@ StreamSession::~StreamSession()
 
 void StreamSession::Start()
 {
+	// Every new session starts unmuted and with controller input enabled.
+	chiaki_controller_state_set_idle(&mouse_stick_state);
+	if (game_audio_muted.fetchAndStoreAcquire(0) != 0)
+		emit GameAudioMutedChanged();
+	if (spectator_mode) {
+		spectator_mode = false;
+		emit SpectatorModeChanged();
+	}
 	if(!connect_timer.isValid())
 		connect_timer.start();
 	ChiakiErrorCode err = chiaki_session_start(&session);
@@ -885,6 +900,66 @@ void StreamSession::ToggleMute()
 	if(audio_in)
 		SDL_PauseAudioDevice(audio_in, muted);
 	emit MutedChanged();
+}
+
+void StreamSession::SetGameAudioMuted(bool enable)
+{
+	const int next = enable ? 1 : 0;
+	const int previous = game_audio_muted.fetchAndStoreAcquire(next);
+	if (previous == next)
+		return;
+	emit GameAudioMutedChanged();
+}
+
+void StreamSession::toggleGameAudioMute()
+{
+	SetGameAudioMuted(!GetGameAudioMuted());
+}
+
+void StreamSession::SetSpectatorMode(bool enabled)
+{
+	if (spectator_mode == enabled)
+		return;
+	spectator_mode = enabled;
+	emit SpectatorModeChanged();
+	// Immediately send neutral input (when entering) or the current input (when leaving).
+	if (session_started)
+		SendFeedbackState();
+}
+
+void StreamSession::SetMouseStickRight(int16_t x, int16_t y)
+{
+	if (mouse_stick_state.right_x == x && mouse_stick_state.right_y == y)
+		return;
+	mouse_stick_state.right_x = x;
+	mouse_stick_state.right_y = y;
+	SendFeedbackState();
+}
+
+void StreamSession::SetMouseStickTriggers(uint8_t l2, uint8_t r2)
+{
+	if (mouse_stick_state.l2_state == l2 && mouse_stick_state.r2_state == r2)
+		return;
+	mouse_stick_state.l2_state = l2;
+	mouse_stick_state.r2_state = r2;
+	SendFeedbackState();
+}
+
+void StreamSession::ClearMouseStick()
+{
+	if (!mouse_stick_state.right_x && !mouse_stick_state.right_y &&
+	    !mouse_stick_state.l2_state && !mouse_stick_state.r2_state)
+		return;
+	mouse_stick_state.right_x = 0;
+	mouse_stick_state.right_y = 0;
+	mouse_stick_state.l2_state = 0;
+	mouse_stick_state.r2_state = 0;
+	SendFeedbackState();
+}
+
+void StreamSession::toggleSpectatorMode()
+{
+	SetSpectatorMode(!spectator_mode);
 }
 
 void StreamSession::SetLoginPIN(const QString &pin)
@@ -1285,6 +1360,7 @@ void StreamSession::DpadSendFeedbackState()
 #endif
 	chiaki_controller_state_or(&state, &state, &keyboard_state);
 	chiaki_controller_state_or(&state, &state, &touch_state);
+	chiaki_controller_state_or(&state, &state, &mouse_stick_state);
 
 	if(input_block)
 	{
@@ -1317,6 +1393,8 @@ void StreamSession::DpadSendFeedbackState()
 			dpad_touch_stop_timer->start(NEW_DPAD_TOUCH_INTERVAL_MS);
 	}
 	chiaki_controller_state_or(&state, &state, &dpad_touch_state);
+	if(spectator_mode)
+		chiaki_controller_state_set_idle(&state);
 	chiaki_session_set_controller_state(&session, &state);
 }
 
@@ -1341,6 +1419,7 @@ void StreamSession::SendFeedbackState()
 #endif
 	chiaki_controller_state_or(&state, &state, &keyboard_state);
 	chiaki_controller_state_or(&state, &state, &touch_state);
+	chiaki_controller_state_or(&state, &state, &mouse_stick_state);
 
 	if(input_block)
 	{
@@ -1373,6 +1452,8 @@ void StreamSession::SendFeedbackState()
 			dpad_touch_stop_timer->start(NEW_DPAD_TOUCH_INTERVAL_MS);
 	}
 	chiaki_controller_state_or(&state, &state, &dpad_touch_state);
+	if(spectator_mode)
+		chiaki_controller_state_set_idle(&state);
 	chiaki_session_set_controller_state(&session, &state);
 }
 
@@ -1979,6 +2060,8 @@ void StreamSession::PushAudioFrame(int16_t *og_buf, size_t samples_count)
 		SDL_MixAudioFormat((uint8_t *)buf.data(), (uint8_t *)og_buf, AUDIO_S16SYS, buf.size(), audio_volume);
 	else
 		memcpy(buf.data(), og_buf, (size_t)buf.size());
+	if(game_audio_muted.loadAcquire() != 0)
+		buf.fill(0);
 #if CHIAKI_GUI_ENABLE_SPEEX
 	// change samples to mono for processing with SPEEX
 	if(echo_resampler_buf && speech_processing_enabled && !muted)

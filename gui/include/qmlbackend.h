@@ -93,6 +93,9 @@ class QmlBackend : public QObject
     Q_PROPERTY(bool controllerMappingInProgress READ controllerMappingInProgress NOTIFY controllerMappingInProgressChanged)
     Q_PROPERTY(bool controllerMappingAltered READ controllerMappingAltered NOTIFY controllerMappingAlteredChanged)
     Q_PROPERTY(bool enableAnalogStickMapping READ enableAnalogStickMapping WRITE setEnableAnalogStickMapping NOTIFY enableAnalogStickMappingChanged)
+    Q_PROPERTY(bool autoReconnectActive READ autoReconnectActive NOTIFY autoReconnectChanged)
+    Q_PROPERTY(int autoReconnectAttempt READ autoReconnectAttempt NOTIFY autoReconnectChanged)
+    Q_PROPERTY(int autoReconnectCountdown READ autoReconnectCountdown NOTIFY autoReconnectChanged)
 
 public:
 
@@ -153,6 +156,10 @@ public:
 
     bool autoConnect() const;
 
+    bool autoReconnectActive() const { return auto_reconnect_active; }
+    int autoReconnectAttempt() const { return auto_reconnect_attempt; }
+    int autoReconnectCountdown() const { return auto_reconnect_countdown; }
+
     void psnConnector();
 
     void createSession(const StreamSessionConnectInfo &connect_info);
@@ -190,6 +197,7 @@ public:
     Q_INVOKABLE void connectToHost(int index, QString nickname = QString());
     Q_INVOKABLE void stopSession(bool sleep);
     Q_INVOKABLE void sessionGoHome();
+    Q_INVOKABLE void cancelAutoReconnect();
     Q_INVOKABLE void enterPin(const QString &pin);
     Q_INVOKABLE QUrl psnLoginUrl() const;
     Q_INVOKABLE bool checkPsnRedirectURL(const QUrl &url) const;
@@ -238,6 +246,7 @@ signals:
     void psnTokenChanged();
     void psnCredsExpired();
     void autoConnectChanged();
+    void autoReconnectChanged();
     void wakeupStartInitiated();
     void wakeupStartFailed();
     void windowTypeUpdated(WindowType type);
@@ -282,6 +291,12 @@ private:
     void updateStreamShortcut();
     QString getExecutable();
     void teardownSession();
+    void resetAutoReconnectState();
+    void cancelAutoReconnectInternal(bool notify);
+    void scheduleNextAutoReconnect();
+    void attemptAutoReconnect();
+    void finishAutoReconnectAttemptFailure(const QString &message = QString());
+    bool isReconnectableQuitReason(ChiakiQuitReason reason) const;
 
     Settings *settings = {};
     QmlSettings *settings_qml = {};
@@ -292,6 +307,16 @@ private:
     QTimer *psn_auto_connect_timer = {};
     QTimer *wakeup_start_timer = {};
     QTimer *wakeup_resend_timer = {};
+    QTimer *auto_reconnect_timer = {};
+    QTimer *auto_reconnect_countdown_timer = {};
+    bool auto_reconnect_active = false;
+    bool auto_reconnect_in_flight = false;
+    int auto_reconnect_attempt = 0;
+    int auto_reconnect_countdown = 0;
+    QString auto_reconnect_last_error = {};
+    bool session_from_auto_reconnect = false;
+    bool session_stop_intended = false;
+    bool session_go_home_requested = false;
     int psn_reconnect_tries = 0;
     QThread psn_connection_thread;
     PsnConnectState psn_connect_state;

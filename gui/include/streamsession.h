@@ -156,7 +156,10 @@ class StreamSession : public QObject
 	Q_PROPERTY(bool connected READ GetConnected NOTIFY ConnectedChanged)
 	Q_PROPERTY(double measuredBitrate READ GetMeasuredBitrate NOTIFY MeasuredBitrateChanged)
 	Q_PROPERTY(double averagePacketLoss READ GetAveragePacketLoss NOTIFY AveragePacketLossChanged)
+	Q_PROPERTY(double rttMs READ GetRttMs NOTIFY RttMsChanged)
 	Q_PROPERTY(bool muted READ GetMuted WRITE SetMuted NOTIFY MutedChanged)
+	Q_PROPERTY(bool gameAudioMuted READ GetGameAudioMuted WRITE SetGameAudioMuted NOTIFY GameAudioMutedChanged)
+	Q_PROPERTY(bool spectatorMode READ GetSpectatorMode WRITE SetSpectatorMode NOTIFY SpectatorModeChanged)
 	Q_PROPERTY(bool cantDisplay READ GetCantDisplay NOTIFY CantDisplayChanged)
 	Q_PROPERTY(int framesLost READ GetFramesLost NOTIFY FramesLostChanged)
 
@@ -180,6 +183,7 @@ class StreamSession : public QObject
 		int audio_volume;
 		double measured_bitrate = 0;
 		double average_packet_loss = 0;
+		double last_rtt_ms = 0;
 		int32_t frames_lost = 0;
 		int32_t pending_frames_lost = 0;
 		double packet_loss_max = 0;
@@ -221,6 +225,7 @@ class StreamSession : public QObject
 		float PS_TOUCHPAD_MAX_X, PS_TOUCHPAD_MAX_Y;
 		ChiakiControllerState keyboard_state;
 		ChiakiControllerState touch_state;
+		ChiakiControllerState mouse_stick_state;
 		QMap<int, uint8_t> touch_tracker;
 		int8_t mouse_touch_id;
 		ChiakiControllerState dpad_touch_state;
@@ -242,6 +247,8 @@ class StreamSession : public QObject
 		RumbleHapticsIntensity rumble_haptics_intensity;
 		bool start_mic_unmuted;
 		bool session_started;
+		QAtomicInteger<int> game_audio_muted{0};
+		bool spectator_mode = false;
 
 		ChiakiFfmpegDecoder *ffmpeg_decoder;
 		void TriggerFfmpegFrameAvailable();
@@ -344,16 +351,26 @@ class StreamSession : public QObject
 		void GoToBed();
 	Q_INVOKABLE bool RequestIDR();
 		void ToggleMute();
+		Q_INVOKABLE void toggleGameAudioMute();
+		Q_INVOKABLE void toggleSpectatorMode();
 		void SetLoginPIN(const QString &pin);
 		void GoHome();
 		QString GetHost() { return host; }
 		bool GetConnected() { return connected; }
 		double GetMeasuredBitrate()	{ return measured_bitrate; }
 		double GetAveragePacketLoss()	{ return average_packet_loss; }
+		double GetRttMs() const	{ return static_cast<double>(session.rtt_us) / 1000.0; }
+		void SetMouseStickRight(int16_t x, int16_t y);
+		void SetMouseStickTriggers(uint8_t l2, uint8_t r2);
+		void ClearMouseStick();
 		quint64 DecoderFlushGeneration() const { return decoder_flush_generation.loadRelaxed(); }
 		int GetFramesLost()		{ return frames_lost; }
 		bool GetMuted()	{ return muted; }
 		void SetMuted(bool enable)	{ if (enable != muted) ToggleMute(); }
+		bool GetGameAudioMuted() const { return game_audio_muted.loadAcquire() != 0; }
+		void SetGameAudioMuted(bool enable);
+		bool GetSpectatorMode() const { return spectator_mode; }
+		void SetSpectatorMode(bool enabled);
 		void SetAudioVolume(int volume) { audio_volume = volume; }
 		bool GetCantDisplay()	{ return cant_display; }
 		ChiakiErrorCode ConnectPsnConnection(QString duid, bool ps5);
@@ -395,8 +412,11 @@ class StreamSession : public QObject
 		void ConnectedChanged();
 		void MeasuredBitrateChanged();
 		void AveragePacketLossChanged();
+		void RttMsChanged();
 		void FramesLostChanged();
 		void MutedChanged();
+		void GameAudioMutedChanged();
+		void SpectatorModeChanged();
 		void CantDisplayChanged(bool cant_display);
 		void FecFailure();
 
