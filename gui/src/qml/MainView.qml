@@ -230,6 +230,18 @@ Pane {
             }
 
             QualityPresetButton {
+                id: highRemoteQualityPreset
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredWidth: 230
+                Layout.minimumWidth: 190
+                title: qsTr("High Remote (Remote)")
+                specText: qsTr("1080p60 · 50 Mbps · H.265")
+                active: Chiaki.settings.highRemotePresetActive
+                onClicked: Chiaki.settings.applyQualityPreset("high_remote")
+            }
+
+            QualityPresetButton {
                 id: busyWifiQualityPreset
                 Layout.fillWidth: true
                 Layout.fillHeight: true

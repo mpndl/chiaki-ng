@@ -602,6 +602,15 @@ bool QmlSettings::remoteBalancedPresetActive() const
         settings->GetCodecRemotePS5() == CHIAKI_CODEC_H265;
 }
 
+bool QmlSettings::highRemotePresetActive() const
+{
+    return settings &&
+        settings->GetResolutionRemotePS5() == CHIAKI_VIDEO_RESOLUTION_PRESET_1080p &&
+        settings->GetFPSRemotePS5() == CHIAKI_VIDEO_FPS_PRESET_60 &&
+        settings->GetBitrateRemotePS5() == 50000u &&
+        settings->GetCodecRemotePS5() == CHIAKI_CODEC_H265;
+}
+
 bool QmlSettings::busyWifiPresetActive() const
 {
     return settings &&
@@ -2032,10 +2041,12 @@ bool QmlSettings::applyQualityPreset(const QString &preset)
     const bool home = key == QStringLiteral("home");
     const bool remote_balanced = key == QStringLiteral("remote_balanced") ||
         key == QStringLiteral("remote-balanced") || key == QStringLiteral("remote balanced");
+    const bool high_remote = key == QStringLiteral("high_remote") ||
+        key == QStringLiteral("high-remote") || key == QStringLiteral("high remote");
     const bool busy_wifi = key == QStringLiteral("busy_wifi") ||
         key == QStringLiteral("busy-wifi") || key == QStringLiteral("busy wifi");
 
-    if (!home && !remote_balanced && !busy_wifi)
+    if (!home && !remote_balanced && !high_remote && !busy_wifi)
         return false;
 
     if (home) {
@@ -2051,9 +2062,15 @@ bool QmlSettings::applyQualityPreset(const QString &preset)
         emit bitrateLocalPS5Changed();
     } else {
         // Remote-only presets never overwrite the Local profile.
-        const ChiakiVideoResolutionPreset resolution = remote_balanced
-            ? CHIAKI_VIDEO_RESOLUTION_PRESET_1080p : CHIAKI_VIDEO_RESOLUTION_PRESET_720p;
-        const unsigned int bitrate = remote_balanced ? 20000 : 12000;
+        ChiakiVideoResolutionPreset resolution = CHIAKI_VIDEO_RESOLUTION_PRESET_720p;
+        unsigned int bitrate = 12000;
+        if (remote_balanced) {
+            resolution = CHIAKI_VIDEO_RESOLUTION_PRESET_1080p;
+            bitrate = 20000;
+        } else if (high_remote) {
+            resolution = CHIAKI_VIDEO_RESOLUTION_PRESET_1080p;
+            bitrate = 50000;
+        }
         settings->SetResolutionRemotePS5(resolution);
         emit resolutionRemotePS5Changed();
         settings->SetFPSRemotePS5(CHIAKI_VIDEO_FPS_PRESET_60);
@@ -2070,7 +2087,9 @@ bool QmlSettings::applyQualityPreset(const QString &preset)
         ? tr("Home (Local) active: 1080p60 · 50 Mbps · H.265")
         : (remote_balanced
                ? tr("Remote Balanced (Remote) active: 1080p60 · 20 Mbps · H.265")
-               : tr("Busy Wi-Fi (Remote) active: 720p60 · 12 Mbps · H.265"));
+               : (high_remote
+                      ? tr("High Remote (Remote) active: 1080p60 · 50 Mbps · H.265")
+                      : tr("Busy Wi-Fi (Remote) active: 720p60 · 12 Mbps · H.265")));
     emit qualityPresetApplied(message);
     return true;
 }

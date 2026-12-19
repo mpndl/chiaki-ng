@@ -58,6 +58,7 @@ class QmlSettings : public QObject
     Q_PROPERTY(int codecRemotePS5 READ codecRemotePS5 WRITE setCodecRemotePS5 NOTIFY codecRemotePS5Changed)
     Q_PROPERTY(bool homePresetActive READ homePresetActive NOTIFY qualityPresetStateChanged)
     Q_PROPERTY(bool remoteBalancedPresetActive READ remoteBalancedPresetActive NOTIFY qualityPresetStateChanged)
+    Q_PROPERTY(bool highRemotePresetActive READ highRemotePresetActive NOTIFY qualityPresetStateChanged)
     Q_PROPERTY(bool busyWifiPresetActive READ busyWifiPresetActive NOTIFY qualityPresetStateChanged)
     Q_PROPERTY(int audioBufferSize READ audioBufferSize WRITE setAudioBufferSize NOTIFY audioBufferSizeChanged)
     Q_PROPERTY(int audioVolume READ audioVolume WRITE setAudioVolume NOTIFY audioVolumeChanged)
@@ -330,6 +331,7 @@ public:
 
     bool homePresetActive() const;
     bool remoteBalancedPresetActive() const;
+    bool highRemotePresetActive() const;
     bool busyWifiPresetActive() const;
     Q_INVOKABLE void refreshQualityPresetState();
 

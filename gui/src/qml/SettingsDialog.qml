@@ -1165,6 +1165,15 @@ DialogView {
                                 QualityPresetButton {
                                     Layout.preferredWidth: 230
                                     Layout.preferredHeight: 72
+                                    title: qsTr("High Remote (Remote)")
+                                    specText: qsTr("1080p60 · 50 Mbps · H.265")
+                                    active: Chiaki.settings.highRemotePresetActive
+                                    onClicked: Chiaki.settings.applyQualityPreset("high_remote")
+                                }
+
+                                QualityPresetButton {
+                                    Layout.preferredWidth: 230
+                                    Layout.preferredHeight: 72
                                     title: qsTr("Busy Wi-Fi (Remote)")
                                     specText: qsTr("720p60 · 12 Mbps · H.265")
                                     active: Chiaki.settings.busyWifiPresetActive
@@ -1174,7 +1183,7 @@ DialogView {
 
                             Label {
                                 Layout.alignment: Qt.AlignHCenter
-                                text: qsTr("Home updates Local; Remote Balanced and Busy Wi-Fi update Remote only (Local is not overwritten).")
+                                text: qsTr("Home updates Local; Remote Balanced, High Remote, and Busy Wi-Fi update Remote only (Local is not overwritten).")
                                 font.pixelSize: 13
                                 opacity: 0.75
                             }
