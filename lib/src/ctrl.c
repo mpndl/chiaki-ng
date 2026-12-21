@@ -1033,33 +1033,82 @@ static void ctrl_message_received_login_pin_req(ChiakiCtrl *ctrl, uint8_t *paylo
 	chiaki_cond_signal(&ctrl->session->state_cond);
 }
 
+static void log_display_payload(ChiakiCtrl *ctrl, const char *label, const uint8_t *payload, size_t payload_size)
+{
+	char hex[64];
+	hex[0] = '\0';
+	size_t offset = 0;
+	const size_t limit = payload_size < 8 ? payload_size : 8;
+	for(size_t i = 0; i < limit && offset + 4 < sizeof(hex); i++)
+	{
+		int written = snprintf(hex + offset, sizeof(hex) - offset, "%s%02x",
+			i ? " " : "", (unsigned int)payload[i]);
+		if(written < 0)
+			break;
+		offset += (size_t)written;
+	}
+	CHIAKI_LOGI(ctrl->session->log,
+		"Ctrl %s payload (%zu bytes): %s%s (cant_displaya=%d cant_displayb=%d)",
+		label, payload_size, hex, payload_size > limit ? " ..." : "",
+		ctrl->cant_displaya ? 1 : 0, ctrl->cant_displayb ? 1 : 0);
+}
+
 static void ctrl_message_received_displaya(ChiakiCtrl *ctrl, uint8_t *payload, size_t payload_size)
 {
-	if(payload[0] == 0x1)
+	if(payload_size < 1)
+	{
+		CHIAKI_LOGW(ctrl->session->log, "Ctrl received DisplayA message with empty payload");
+		return;
+	}
+	log_display_payload(ctrl, "DisplayA", payload, payload_size);
+	const uint8_t value = payload[0];
+	if(value == 0x1)
 	{
 		ctrl->cant_displaya = true;
 	}
-	else if (payload[0] == 0x0 && !ctrl->cant_displayb)
+	else if(value == 0x0)
 	{
-		ctrl->cant_displaya = false;
-		CHIAKI_LOGI(ctrl->session->log, "Ctrl received message that the stream can now display.");
-		ctrl->session->display_sink.cantdisplay_cb(ctrl->session->display_sink.user, false);
+		if(ctrl->cant_displayb)
+		{
+			CHIAKI_LOGI(ctrl->session->log, "Ctrl DisplayA clear deferred while DisplayB is active");
+		}
+		else
+		{
+			ctrl->cant_displaya = false;
+			CHIAKI_LOGI(ctrl->session->log, "Ctrl received message that the stream can now display (cant_display=false).");
+			ctrl->session->display_sink.cantdisplay_cb(ctrl->session->display_sink.user, false);
+		}
+	}
+	else
+	{
+		CHIAKI_LOGW(ctrl->session->log, "Ctrl received DisplayA message with unknown value %#x", (unsigned int)value);
 	}
 }
 
 static void ctrl_message_received_displayb(ChiakiCtrl *ctrl, uint8_t *payload, size_t payload_size)
 {
-	if(ctrl->cant_displaya == true)
+	if(payload_size < 2)
 	{
-		if(!(payload[0] == 0x01 && payload[1] == 0xff) && !ctrl->cant_displayb)
-		{
-			ctrl->session->display_sink.cantdisplay_cb(ctrl->session->display_sink.user, true);
-			CHIAKI_LOGI(ctrl->session->log, "Ctrl received message that the stream can't display due to displaying some content that can't be streamed.");
-			ctrl->cant_displayb = true;
-		}
+		CHIAKI_LOGW(ctrl->session->log, "Ctrl received DisplayB message with short payload size %zu (expected at least 2)", payload_size);
+		if(payload_size > 0)
+			log_display_payload(ctrl, "DisplayB", payload, payload_size);
+		return;
 	}
-	if(ctrl->cant_displayb && payload[0] == 0x01 && payload[1] == 0xff)
+	log_display_payload(ctrl, "DisplayB", payload, payload_size);
+	const bool display_clear = payload[0] == 0x01 && payload[1] == 0xff;
+	if(ctrl->cant_displaya == true && !display_clear && !ctrl->cant_displayb)
+	{
+		ctrl->cant_displayb = true;
+		CHIAKI_LOGI(ctrl->session->log, "Ctrl received message that the stream can't display due to displaying some content that can't be streamed (cant_display=true).");
+		ctrl->session->display_sink.cantdisplay_cb(ctrl->session->display_sink.user, true);
+	}
+	if(display_clear)
+	{
+		const bool was_active = ctrl->cant_displayb;
 		ctrl->cant_displayb = false;
+		CHIAKI_LOGI(ctrl->session->log, "Ctrl received DisplayB clear message (cant_displayb was %d, now 0); cant_display=false.", was_active ? 1 : 0);
+		ctrl->session->display_sink.cantdisplay_cb(ctrl->session->display_sink.user, false);
+	}
 }
 
 static void ctrl_message_received_login(ChiakiCtrl *ctrl, uint8_t *payload, size_t payload_size)
@@ -1519,7 +1568,10 @@ static ChiakiErrorCode ctrl_connect(ChiakiCtrl *ctrl)
 		CHIAKI_LOGE(session->log, "No valid Server Type in ctrl response");
 
 	if(response.rp_prohibit)
+	{
+		CHIAKI_LOGI(session->log, "Ctrl response has RP-Prohibit=1; reporting cant_display=true");
 		ctrl->session->display_sink.cantdisplay_cb(ctrl->session->display_sink.user, true);
+	}
 
 	// if we already got more data than the header, put the rest in the buffer.
 	ctrl->recv_buf_size = received_size - header_size;

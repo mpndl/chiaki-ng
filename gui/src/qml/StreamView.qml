@@ -31,6 +31,7 @@ Item {
     property int separateDialogY: 0
     property bool sessionStopDialogActive: false
     property bool sessionPinDialogActive: false
+    property bool cantDisplayInputGrabbed: false
 
     // Native split-screen region picker working state (applied to
     // Chiaki.window only when Apply / Done is triggered).
@@ -265,6 +266,16 @@ Item {
     function restoreStarterPresets() {
         splitPresetEditMode = "";
         Chiaki.window.restoreStarterSplitCropPresets();
+    }
+
+    function dismissCantDisplay() {
+        if (Chiaki.session)
+            Chiaki.sessionClearCantDisplay();
+        if (cantDisplayInputGrabbed) {
+            cantDisplayInputGrabbed = false;
+            view.releaseInput();
+        }
+        Chiaki.window.showToast(qsTr("Remote Play warning dismissed"));
     }
 
     function openSplitPicker() {
@@ -550,8 +561,12 @@ Item {
         onVisibleChanged: {
             if (visible) {
                 menuController.close();
-                view.grabInput(goToHomeButton);
-            } else {
+                if (!view.cantDisplayInputGrabbed) {
+                    view.cantDisplayInputGrabbed = true;
+                    view.grabInput(goToHomeButton);
+                }
+            } else if (view.cantDisplayInputGrabbed) {
+                view.cantDisplayInputGrabbed = false;
                 view.releaseInput();
             }
         }
@@ -561,16 +576,33 @@ Item {
             text: qsTr("The screen contains content that can't be displayed using Remote Play.")
         }
 
-        Button {
-            id: goToHomeButton
+        RowLayout {
             Layout.alignment: Qt.AlignCenter
-            Layout.preferredHeight: 60
-            text: qsTr("Go to Home Screen")
-            Material.background: activeFocus ? parent.Material.accent : undefined
-            Material.roundedScale: Material.SmallScale
-            onClicked: Chiaki.sessionGoHome()
-            Keys.onReturnPressed: clicked()
-            Keys.onEscapePressed: clicked()
+            spacing: 20
+
+            Button {
+                id: goToHomeButton
+                Layout.preferredHeight: 60
+                text: qsTr("Go to Home Screen")
+                Material.background: activeFocus ? Material.accent : undefined
+                Material.roundedScale: Material.SmallScale
+                onClicked: Chiaki.sessionGoHome()
+                Keys.onReturnPressed: clicked()
+                Keys.onEscapePressed: view.dismissCantDisplay()
+                KeyNavigation.right: dismissCantDisplayButton
+            }
+
+            Button {
+                id: dismissCantDisplayButton
+                Layout.preferredHeight: 60
+                text: qsTr("Dismiss")
+                Material.background: activeFocus ? Material.accent : undefined
+                Material.roundedScale: Material.SmallScale
+                onClicked: view.dismissCantDisplay()
+                Keys.onReturnPressed: clicked()
+                Keys.onEscapePressed: view.dismissCantDisplay()
+                KeyNavigation.left: goToHomeButton
+            }
         }
     }
 

@@ -2694,8 +2694,31 @@ void StreamSession::HandleSDeckEvent(SDeckEvent *event)
 
 void StreamSession::CantDisplayMessage(bool cant_display)
 {
-	this->cant_display = cant_display;
-	emit CantDisplayChanged(cant_display);
+	const int next = cant_display ? 1 : 0;
+	const int previous = this->cant_display.fetchAndStoreAcquire(next);
+	if(previous == next)
+		return;
+	CHIAKI_LOGI(GetChiakiLog(), "cant_display transition: %s -> %s", previous ? "true" : "false", cant_display ? "true" : "false");
+	if(QThread::currentThread() == thread())
+		emit CantDisplayChanged(cant_display);
+	else
+		QMetaObject::invokeMethod(this, [this, cant_display]() {
+			emit CantDisplayChanged(cant_display);
+		}, Qt::QueuedConnection);
+}
+
+void StreamSession::ClearCantDisplay()
+{
+	const int previous = cant_display.fetchAndStoreAcquire(0);
+	if(!previous)
+		return;
+	CHIAKI_LOGI(GetChiakiLog(), "cant_display transition: true -> false (manually dismissed)");
+	if(QThread::currentThread() == thread())
+		emit CantDisplayChanged(false);
+	else
+		QMetaObject::invokeMethod(this, [this]() {
+			emit CantDisplayChanged(false);
+		}, Qt::QueuedConnection);
 }
 
 #if CHIAKI_GUI_ENABLE_SETSU

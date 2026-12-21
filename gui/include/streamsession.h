@@ -189,7 +189,7 @@ class StreamSession : public QObject
 		double packet_loss_max = 0;
 		QList<double> packet_loss_history;
 		QAtomicInteger<quint64> decoder_flush_generation{0};
-		bool cant_display = false;
+		QAtomicInteger<int> cant_display{0};
 		int haptics_handheld;
 		float rumble_multiplier;
 		int ps5_rumble_intensity;
@@ -372,7 +372,8 @@ class StreamSession : public QObject
 		bool GetSpectatorMode() const { return spectator_mode; }
 		void SetSpectatorMode(bool enabled);
 		void SetAudioVolume(int volume) { audio_volume = volume; }
-		bool GetCantDisplay()	{ return cant_display; }
+		bool GetCantDisplay() const	{ return cant_display.loadAcquire() != 0; }
+		void ClearCantDisplay();
 		ChiakiErrorCode ConnectPsnConnection(QString duid, bool ps5);
 		void CancelPsnConnection(bool stop_thread);
 

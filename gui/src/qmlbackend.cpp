@@ -1927,6 +1927,14 @@ void QmlBackend::sessionGoHome()
     session->GoHome();
 }
 
+void QmlBackend::sessionClearCantDisplay()
+{
+    if (!session)
+        return;
+    qCInfo(chiakiGui) << "Clearing cant_display warning on user request";
+    session->ClearCantDisplay();
+}
+
 void QmlBackend::enterPin(const QString &pin)
 {
     qCInfo(chiakiGui) << "Set login pin";

@@ -197,6 +197,7 @@ public:
     Q_INVOKABLE void connectToHost(int index, QString nickname = QString());
     Q_INVOKABLE void stopSession(bool sleep);
     Q_INVOKABLE void sessionGoHome();
+    Q_INVOKABLE void sessionClearCantDisplay();
     Q_INVOKABLE void cancelAutoReconnect();
     Q_INVOKABLE void enterPin(const QString &pin);
     Q_INVOKABLE QUrl psnLoginUrl() const;
