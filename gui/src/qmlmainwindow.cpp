@@ -5374,6 +5374,11 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
     mouse_stick_decay_timer->setSingleShot(true);
     mouse_stick_decay_timer->setInterval(55);
     connect(mouse_stick_decay_timer, &QTimer::timeout, this, &QmlMainWindow::decayMouseToStick);
+    mouse_stick_sample_timer = new QTimer(this);
+    mouse_stick_sample_timer->setSingleShot(true);
+    mouse_stick_sample_timer->setInterval(16);
+    mouse_stick_sample_timer->setTimerType(Qt::PreciseTimer);
+    connect(mouse_stick_sample_timer, &QTimer::timeout, this, &QmlMainWindow::flushMouseToStickMotion);
 
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
         if (state != Qt::ApplicationActive) {
@@ -8306,6 +8311,10 @@ void QmlMainWindow::startMouseToStickCapture()
     mouse_stick_wayland = QGuiApplication::platformName().contains(QStringLiteral("wayland"), Qt::CaseInsensitive);
     mouse_stick_captured = true;
     mouse_stick_last_valid = false;
+    mouse_stick_sample_delta = QPointF();
+    mouse_stick_sample_start_us = 0;
+    if (mouse_stick_sample_timer)
+        mouse_stick_sample_timer->stop();
     mouse_stick_x = 0.0;
     mouse_stick_y = 0.0;
     mouse_stick_l2 = 0;
@@ -8341,6 +8350,10 @@ void QmlMainWindow::releaseMouseToStickCapture(const char *reason)
     mouse_stick_captured = false;
     if (mouse_stick_decay_timer)
         mouse_stick_decay_timer->stop();
+    if (mouse_stick_sample_timer)
+        mouse_stick_sample_timer->stop();
+    mouse_stick_sample_delta = QPointF();
+    mouse_stick_sample_start_us = 0;
     mouse_stick_x = 0.0;
     mouse_stick_y = 0.0;
     mouse_stick_l2 = 0;
@@ -8361,6 +8374,10 @@ void QmlMainWindow::decayMouseToStick()
 {
     if (!mouse_stick_captured)
         return;
+    if (mouse_stick_sample_timer)
+        mouse_stick_sample_timer->stop();
+    mouse_stick_sample_delta = QPointF();
+    mouse_stick_sample_start_us = 0;
     mouse_stick_x = 0.0;
     mouse_stick_y = 0.0;
     if (session)
@@ -8374,13 +8391,42 @@ void QmlMainWindow::updateMouseToStickMotion(const QPointF &delta)
     if (delta.isNull())
         return;
 
+    // Accumulate deltas over a short fixed window so the mapping depends on mouse
+    // speed (counts/second), not on how often the OS/compositor delivers events.
+    // High-DPI, high-polling mice (e.g. 3200 DPI at 1000 Hz) otherwise deliver
+    // deltas far too small for the old per-event scaling to escape the deadzone.
+    if (mouse_stick_sample_start_us == 0)
+        mouse_stick_sample_start_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
+    mouse_stick_sample_delta += delta;
+    if (mouse_stick_sample_timer && !mouse_stick_sample_timer->isActive())
+        mouse_stick_sample_timer->start();
+    if (mouse_stick_decay_timer)
+        mouse_stick_decay_timer->start();
+}
+
+void QmlMainWindow::flushMouseToStickMotion()
+{
+    if (!mouse_stick_captured || !settings)
+        return;
+    const QPointF delta = mouse_stick_sample_delta;
+    const qint64 start_us = mouse_stick_sample_start_us;
+    mouse_stick_sample_delta = QPointF();
+    mouse_stick_sample_start_us = 0;
+    if (delta.isNull() || start_us <= 0)
+        return;
+
+    const qint64 now_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
+    const double elapsed_s = std::max((now_us - start_us) / 1000000.0, 1.0 / 1000.0);
     const double sensitivity = static_cast<double>(settings->GetMouseToStickSensitivity());
     const double deadzone = static_cast<double>(settings->GetMouseToStickDeadzone());
     const double smoothing = static_cast<double>(settings->GetMouseToStickSmoothing());
     const bool invert_y = settings->GetMouseToStickInvertY();
 
-    double tx = delta.x() * sensitivity / 300.0;
-    double ty = delta.y() * sensitivity / 300.0;
+    // 1.0x is calibrated to 300 counts per 60 Hz frame (18,000 counts/s).
+    // At 3200 DPI that is full deflection at ~5.6 in/s and 0.20 deadzone at ~1.1 in/s.
+    constexpr double reference_counts_per_second = 300.0 * 60.0;
+    double tx = (delta.x() / elapsed_s) * sensitivity / reference_counts_per_second;
+    double ty = (delta.y() / elapsed_s) * sensitivity / reference_counts_per_second;
     if (invert_y)
         ty = -ty;
 
@@ -8405,8 +8451,6 @@ void QmlMainWindow::updateMouseToStickMotion(const QPointF &delta)
     if (session)
         session->SetMouseStickRight(static_cast<int16_t>(std::clamp(rx, -32768L, 32767L)),
                                     static_cast<int16_t>(std::clamp(ry, -32768L, 32767L)));
-    if (mouse_stick_decay_timer)
-        mouse_stick_decay_timer->start();
 }
 
 bool QmlMainWindow::handleMouseToStickEvent(QMouseEvent *mouse_event)

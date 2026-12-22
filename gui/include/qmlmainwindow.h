@@ -309,6 +309,7 @@ private:
     void releaseMouseToStickCapture(const char *reason);
     bool handleMouseToStickEvent(QMouseEvent *mouse_event);
     void updateMouseToStickMotion(const QPointF &delta);
+    void flushMouseToStickMotion();
     void decayMouseToStick();
     bool event(QEvent *event) override;
     QObject *focusObject() const override;
@@ -393,11 +394,14 @@ private:
     bool mouse_stick_wayland = false;
     bool mouse_stick_last_valid = false;
     QPointF mouse_stick_last_pos;
+    QPointF mouse_stick_sample_delta;
+    qint64 mouse_stick_sample_start_us = 0;
     double mouse_stick_x = 0.0;
     double mouse_stick_y = 0.0;
     uint8_t mouse_stick_l2 = 0;
     uint8_t mouse_stick_r2 = 0;
     QTimer *mouse_stick_decay_timer = nullptr;
+    QTimer *mouse_stick_sample_timer = nullptr;
     uint64_t last_placebo_reset_ts = 0;
     uint64_t pending_frame_stored_us = 0;
     mutable QMutex pending_frame_age_mutex;
