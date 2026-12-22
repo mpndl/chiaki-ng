@@ -8423,34 +8423,42 @@ void QmlMainWindow::flushMouseToStickMotion()
     const bool invert_y = settings->GetMouseToStickInvertY();
 
     // 1.0x is calibrated to 300 counts per 60 Hz frame (18,000 counts/s).
-    // At 3200 DPI that is full deflection at ~5.6 in/s and 0.20 deadzone at ~1.1 in/s.
+    // At 3200 DPI that is full deflection at ~5.6 in/s. Anti-deadzone is an
+    // output offset, not an input speed cutoff, so slow motion still turns.
     constexpr double reference_counts_per_second = 300.0 * 60.0;
-    double tx = (delta.x() / elapsed_s) * sensitivity / reference_counts_per_second;
-    double ty = (delta.y() / elapsed_s) * sensitivity / reference_counts_per_second;
+    double vx = (delta.x() / elapsed_s) * sensitivity / reference_counts_per_second;
+    double vy = (delta.y() / elapsed_s) * sensitivity / reference_counts_per_second;
     if (invert_y)
-        ty = -ty;
+        vy = -vy;
 
-    const double magnitude = std::hypot(tx, ty);
-    if (magnitude <= deadzone || magnitude < 1e-9) {
-        tx = 0.0;
-        ty = 0.0;
-    } else if (deadzone > 0.0) {
-        const double scaled = std::min(1.0, (magnitude - deadzone) / std::max(1e-9, 1.0 - deadzone));
-        tx = tx / magnitude * scaled;
-        ty = ty / magnitude * scaled;
-    }
-    tx = std::clamp(tx, -1.0, 1.0);
-    ty = std::clamp(ty, -1.0, 1.0);
-
+    // Smooth the normalized 2D velocity vector before applying anti-deadzone.
     const double alpha = 1.0 - smoothing;
-    mouse_stick_x = std::clamp(mouse_stick_x + (tx - mouse_stick_x) * alpha, -1.0, 1.0);
-    mouse_stick_y = std::clamp(mouse_stick_y + (ty - mouse_stick_y) * alpha, -1.0, 1.0);
+    mouse_stick_x += (vx - mouse_stick_x) * alpha;
+    mouse_stick_y += (vy - mouse_stick_y) * alpha;
+    vx = mouse_stick_x;
+    vy = mouse_stick_y;
 
-    const long rx = std::lround(mouse_stick_x * 32767.0);
-    const long ry = std::lround(mouse_stick_y * 32767.0);
+    const double magnitude = std::hypot(vx, vy);
+    if (magnitude <= 1e-4) {
+        // Snap tiny decayed residuals to zero so anti-deadzone cannot keep the camera moving.
+        mouse_stick_x = 0.0;
+        mouse_stick_y = 0.0;
+        if (session)
+            session->SetMouseStickRight(0, 0);
+        return;
+    }
+
+    const double anti_deadzone = std::clamp(deadzone, 0.0, 0.50);
+    const double ux = vx / magnitude;
+    const double uy = vy / magnitude;
+    const double clamped_magnitude = std::min(magnitude, 1.0);
+    const double out_r = anti_deadzone + (1.0 - anti_deadzone) * clamped_magnitude;
+
+    const long rx = std::lround(ux * out_r * 32767.0);
+    const long ry = std::lround(uy * out_r * 32767.0);
     if (session)
-        session->SetMouseStickRight(static_cast<int16_t>(std::clamp(rx, -32768L, 32767L)),
-                                    static_cast<int16_t>(std::clamp(ry, -32768L, 32767L)));
+        session->SetMouseStickRight(static_cast<int16_t>(std::clamp(rx, -32767L, 32767L)),
+                                    static_cast<int16_t>(std::clamp(ry, -32767L, 32767L)));
 }
 
 bool QmlMainWindow::handleMouseToStickEvent(QMouseEvent *mouse_event)

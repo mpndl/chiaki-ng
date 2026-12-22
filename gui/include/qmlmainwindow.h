@@ -396,6 +396,7 @@ private:
     QPointF mouse_stick_last_pos;
     QPointF mouse_stick_sample_delta;
     qint64 mouse_stick_sample_start_us = 0;
+    // Smoothed normalized 2D mouse velocity (before radial anti-deadzone mapping).
     double mouse_stick_x = 0.0;
     double mouse_stick_y = 0.0;
     uint8_t mouse_stick_l2 = 0;

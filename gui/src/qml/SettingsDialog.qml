@@ -3011,7 +3011,7 @@ DialogView {
                             Layout.alignment: Qt.AlignHCenter
                             Label {
                                 Layout.alignment: Qt.AlignRight
-                                text: qsTr("Mouse-to-Stick Anti-Deadzone:")
+                                text: qsTr("Mouse-to-Stick Anti-Deadzone (Output Offset):")
                             }
 
                             C.Slider {
