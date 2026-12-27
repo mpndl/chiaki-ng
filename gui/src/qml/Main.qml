@@ -492,6 +492,42 @@ Item {
         }
     }
 
+    Rectangle {
+        id: parkedOverlay
+        anchors.fill: parent
+        z: 1900
+        visible: Chiaki.window.sessionParkedOverlayVisible
+        color: "#80000000"
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            onClicked: Chiaki.window.resumeSession()
+        }
+
+        Rectangle {
+            anchors.centerIn: parent
+            width: Math.min(root.width - 80, 620)
+            height: parkedOverlayLabel.implicitHeight + 48
+            radius: 14
+            color: "#cc0b1016"
+            border.color: Material.accent
+            border.width: 2
+
+            Label {
+                id: parkedOverlayLabel
+                anchors.centerIn: parent
+                width: parent.width - 48
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                color: "white"
+                font.pixelSize: 20
+                font.bold: true
+                text: qsTr("SESSION PARKED — Click here or press any key to resume")
+            }
+        }
+    }
+
     ToastOverlay {
         id: toastOverlay
         z: 2000

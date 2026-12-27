@@ -5,6 +5,7 @@
 
 #include <QMutex>
 #include <QAtomicInteger>
+#include <QElapsedTimer>
 #include <QRectF>
 #include <QWindow>
 #include <QQuickWindow>
@@ -81,6 +82,7 @@ class QmlMainWindow : public QWindow
     Q_PROPERTY(QVariantList splitCropPresets READ splitCropPresets NOTIFY splitCropPresetsChanged)
     Q_PROPERTY(bool splitPeekActive READ splitPeekActive NOTIFY splitPeekActiveChanged)
     Q_PROPERTY(bool sessionParked READ sessionParked NOTIFY sessionParkedChanged)
+    Q_PROPERTY(bool sessionParkedOverlayVisible READ sessionParkedOverlayVisible NOTIFY sessionParkedChanged)
     Q_PROPERTY(bool sessionEndedWhileParked READ sessionEndedWhileParked NOTIFY sessionParkedChanged)
 
 public:
@@ -198,6 +200,7 @@ public:
     Q_INVOKABLE void forceExitApplication();
     Q_INVOKABLE void requestQuitApplication();
     bool sessionParked() const { return session_parked.loadAcquire() != 0; }
+    bool sessionParkedOverlayVisible() const { return sessionParked() && !parked_tray_available; }
     bool sessionEndedWhileParked() const { return session_ended_while_parked; }
     static bool notifyRunningInstance();
     void handleParkedSessionEnded(bool userInitiated);
@@ -343,6 +346,7 @@ private:
     void updateParkedWindowTitle(bool ended);
     void requestSystemShutdown(const QString &reason);
     void maybeAutoResumeParkedWindow();
+    bool isRecentParkTransition() const;
     bool event(QEvent *event) override;
     QObject *focusObject() const override;
     void updateQueueDepthAverage(int depth);
@@ -443,6 +447,8 @@ private:
     bool parked_prev_spectator_mode = false;
     bool parked_window_minimized = false;
     bool parked_window_hiding = false;
+    bool parked_tray_available = false;
+    QElapsedTimer parked_transition_timer;
     Qt::WindowStates parked_previous_window_state = Qt::WindowNoState;
     QString unparked_window_title;
     bool force_quit = false;
