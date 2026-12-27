@@ -456,6 +456,9 @@ class Settings : public QObject
 		uint GetWifiDroppedNotif() const;
 		void SetWifiDroppedNotif(uint percent);
 
+		bool GetSkipUpnp() const;
+		void SetSkipUpnp(bool skip);
+
 		bool GetPortGuessingEnabled() const;
 		void SetPortGuessingEnabled(bool enabled);
 		int GetPortGuessCount() const;

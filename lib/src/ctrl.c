@@ -1126,6 +1126,10 @@ static void ctrl_message_received_login(ChiakiCtrl *ctrl, uint8_t *payload, size
 		case CTRL_LOGIN_STATE_SUCCESS:
 			CHIAKI_LOGI(ctrl->session->log, "Ctrl received Login message: success");
 			ctrl->login_pin_requested = false;
+			chiaki_mutex_lock(&ctrl->session->state_mutex);
+			ctrl->session->ctrl_login_success = true;
+			chiaki_mutex_unlock(&ctrl->session->state_mutex);
+			chiaki_cond_signal(&ctrl->session->state_cond);
 			break;
 		case CTRL_LOGIN_STATE_PIN_INCORRECT:
 			CHIAKI_LOGI(ctrl->session->log, "Ctrl received Login message: PIN incorrect");

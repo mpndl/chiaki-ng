@@ -234,6 +234,16 @@ Item {
         stack.push(steamShortcutDialogComponent, {fromReminder: fromReminder});
     }
 
+    function showDangerZoneDialog(exitAfter = false) {
+        if (!Chiaki.session)
+            return;
+        if (confirmDialog.opened)
+            confirmDialog.close();
+        if (infoDialog.opened)
+            infoDialog.close();
+        dangerZoneDialog.openForDangerZone(exitAfter === true);
+    }
+
     function showPSNTokenDialog(psnurl, expired) {
         stack.push(psnTokenDialogComponent, {psnurl: psnurl, expired: expired});
     }
@@ -595,6 +605,10 @@ Item {
         id: confirmDialog
     }
 
+    DangerZoneDialog {
+        id: dangerZoneDialog
+    }
+
     RemindDialog {
         id: remindDialog
     }
@@ -639,6 +653,14 @@ Item {
 
         function onWakeupStartInitiated() {
             stack.replace(stack.get(0), autoConnectViewComponent, {}, StackView.Immediate);
+        }
+    }
+
+    Connections {
+        target: Chiaki.window
+
+        function onDangerZoneDialogRequested() {
+            root.showDangerZoneDialog(false);
         }
     }
 

@@ -45,7 +45,7 @@ Pane {
     Keys.onReturnPressed: if (hostsView.currentItem) hostsView.currentItem.connectToHost()
     Keys.onYesPressed: if (hostsView.currentItem) hostsView.currentItem.wakeUpHost()
     Keys.onNoPressed: if (hostsView.currentItem) hostsView.currentItem.deleteHost()
-    Keys.onEscapePressed: root.showConfirmDialog(qsTr("Quit"), qsTr("Are you sure you want to quit?"), () => Qt.quit())
+    Keys.onEscapePressed: root.showConfirmDialog(qsTr("Quit"), qsTr("Are you sure you want to quit?"), () => Chiaki.window.requestQuitApplication())
     Keys.onPressed: (event) => {
         if (event.modifiers)
             return;
@@ -92,7 +92,7 @@ Pane {
                 text: "×"
                 font.pixelSize: 60
                 focusPolicy: Qt.NoFocus
-                onClicked: Qt.quit()
+                onClicked: Chiaki.window.requestQuitApplication()
                 Material.roundedScale: Material.SmallScale
             }
 

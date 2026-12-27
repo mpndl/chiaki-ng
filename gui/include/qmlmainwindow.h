@@ -49,6 +49,11 @@ class QLabel;
 class QVBoxLayout;
 class QHBoxLayout;
 class QFrame;
+class QSystemTrayIcon;
+class QMenu;
+class QAction;
+class QLocalServer;
+class QSocketNotifier;
 class StatsOverlayWidget;
 class BufferedPlaybackPacerThread;
 class DeferredPresentPacerThread;
@@ -75,6 +80,8 @@ class QmlMainWindow : public QWindow
     Q_PROPERTY(bool splitPickerOpen READ splitPickerOpen WRITE setSplitPickerOpen NOTIFY splitPickerOpenChanged)
     Q_PROPERTY(QVariantList splitCropPresets READ splitCropPresets NOTIFY splitCropPresetsChanged)
     Q_PROPERTY(bool splitPeekActive READ splitPeekActive NOTIFY splitPeekActiveChanged)
+    Q_PROPERTY(bool sessionParked READ sessionParked NOTIFY sessionParkedChanged)
+    Q_PROPERTY(bool sessionEndedWhileParked READ sessionEndedWhileParked NOTIFY sessionParkedChanged)
 
 public:
     enum class UpdateRequestReason {
@@ -183,6 +190,18 @@ public:
     Q_INVOKABLE void setStatsOverlayActive(bool active);
     Q_INVOKABLE void noteLoadingTransitionComplete();
     Q_INVOKABLE void presentStartupWarmupFrame(unsigned width, unsigned height, bool hdr);
+    Q_INVOKABLE void parkSession();
+    Q_INVOKABLE void resumeSession();
+    Q_INVOKABLE void openDangerZoneDialog();
+    Q_INVOKABLE void setDangerZoneDialogOpen(bool open);
+    Q_INVOKABLE void terminateSessionDangerZone(bool sleepConsole, bool exitAfter = false);
+    Q_INVOKABLE void forceExitApplication();
+    Q_INVOKABLE void requestQuitApplication();
+    bool sessionParked() const { return session_parked.loadAcquire() != 0; }
+    bool sessionEndedWhileParked() const { return session_ended_while_parked; }
+    static bool notifyRunningInstance();
+    void handleParkedSessionEnded(bool userInitiated);
+    void finishDangerZoneTermination(bool exitAfter);
     void armVerbosePlaceboQuietWindow();
     bool startupWarmupFrameActive() const { return startup_warmup_frame_active; }
 
@@ -219,6 +238,8 @@ signals:
     void splitPickerOpenChanged();
     void splitCropPresetsChanged();
     void splitPeekActiveChanged();
+    void sessionParkedChanged();
+    void dangerZoneDialogRequested();
     void toastRequested(const QString &message);
 
 private:
@@ -311,6 +332,17 @@ private:
     void updateMouseToStickMotion(const QPointF &delta);
     void flushMouseToStickMotion();
     void decayMouseToStick();
+    void resumeSessionInternal(bool show_resume_toast);
+    void showWindowAndRaise();
+    void cleanupParkedRenderState();
+    void startInstanceServer();
+    void cleanupInstanceServer();
+    void handleInstanceConnection();
+    void ensureTrayIcon();
+    void destroyTrayIcon();
+    void updateParkedWindowTitle(bool ended);
+    void requestSystemShutdown(const QString &reason);
+    void maybeAutoResumeParkedWindow();
     bool event(QEvent *event) override;
     QObject *focusObject() const override;
     void updateQueueDepthAverage(int depth);
@@ -403,6 +435,25 @@ private:
     uint8_t mouse_stick_r2 = 0;
     QTimer *mouse_stick_decay_timer = nullptr;
     QTimer *mouse_stick_sample_timer = nullptr;
+
+    // Park / keep-alive state.
+    QAtomicInteger<int> session_parked{0};
+    bool session_ended_while_parked = false;
+    bool parked_prev_game_audio_muted = false;
+    bool parked_prev_spectator_mode = false;
+    bool parked_window_minimized = false;
+    bool parked_window_hiding = false;
+    Qt::WindowStates parked_previous_window_state = Qt::WindowNoState;
+    QString unparked_window_title;
+    bool force_quit = false;
+    bool shutdown_requested = false;
+    bool danger_zone_dialog_open = false;
+    QSystemTrayIcon *tray_icon = nullptr;
+    QMenu *tray_menu = nullptr;
+    QAction *tray_resume_action = nullptr;
+    QAction *tray_terminate_action = nullptr;
+    QLocalServer *instance_server = nullptr;
+    QSocketNotifier *shutdown_signal_notifier = nullptr;
     uint64_t last_placebo_reset_ts = 0;
     uint64_t pending_frame_stored_us = 0;
     mutable QMutex pending_frame_age_mutex;

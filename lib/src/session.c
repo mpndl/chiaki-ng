@@ -199,6 +199,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_session_init(ChiakiSession *session, Chiaki
 	chiaki_mutex_lock(&session->state_mutex);
 	session->should_stop = false;
 	session->ctrl_session_id_received = false;
+	session->ctrl_login_success = false;
 	session->ctrl_login_pin_requested = false;
 	session->login_pin_entered = false;
 	session->psn_regist_succeeded = false;
@@ -398,7 +399,16 @@ static bool session_check_state_pred_ctrl_start(void *user)
 	return session->should_stop
 		   || session->ctrl_failed
 		   || session->ctrl_session_id_received
+		   || session->ctrl_login_success
 		   || session->ctrl_login_pin_requested;
+}
+
+static bool session_check_state_pred_ctrl_session_id(void *user)
+{
+	ChiakiSession *session = user;
+	return session->should_stop
+		   || session->ctrl_failed
+		   || session->ctrl_session_id_received;
 }
 
 static bool session_check_state_pred_pin(void *user)
@@ -591,7 +601,7 @@ static void *session_thread_func(void *arg)
 		event_finish.type = CHIAKI_EVENT_HOLEPUNCH;
 		event_finish.data_holepunch.finished = true;
 		chiaki_session_send_event(session, &event_finish);
-		err = chiaki_cond_timedwait_pred(&session->state_cond, &session->state_mutex, SESSION_EXPECT_TIMEOUT_MS, session_check_state_pred_ctrl_start, session);
+		err = chiaki_cond_timedwait_pred(&session->state_cond, &session->state_mutex, SESSION_EXPECT_TIMEOUT_MS, session_check_state_pred_ctrl_session_id, session);
 		CHECK_STOP(quit_ctrl);
 	}
 

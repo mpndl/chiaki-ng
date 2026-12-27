@@ -26,6 +26,7 @@ int main(int argc, char *argv[]) { return real_main(argc, argv); }
 #include <chiaki-cli.h>
 #endif
 
+#include <chiaki/common.h>
 #include <chiaki/session.h>
 #include <chiaki/regist.h>
 #include <chiaki/base64.h>
@@ -38,7 +39,9 @@ int main(int argc, char *argv[]) { return real_main(argc, argv); }
 #endif
 
 #include <QCommandLineParser>
+#include <QDir>
 #include <QMap>
+#include <QStandardPaths>
 #include <QSurfaceFormat>
 
 Q_DECLARE_METATYPE(ChiakiLogLevel)
@@ -143,6 +146,13 @@ int real_main(int argc, char *argv[])
 #endif
 	QApplication app(argc, argv);
 
+	const QString cache_dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+	if(!cache_dir.isEmpty() && QDir().mkpath(cache_dir))
+	{
+		const QByteArray cache_dir_utf8 = cache_dir.toUtf8();
+		chiaki_lib_set_cache_dir(cache_dir_utf8.constData());
+	}
+
 #ifdef Q_OS_MACOS
 	QGuiApplication::setWindowIcon(QIcon(":/icons/chiaking_macos.svg"));
 #else
@@ -197,6 +207,9 @@ int real_main(int argc, char *argv[])
 
 	parser.process(app);
 	QStringList args = parser.positionalArguments();
+
+	if(args.isEmpty() && QmlMainWindow::notifyRunningInstance())
+		return 0;
 
 	Settings settings(parser.isSet(profile_option) ? parser.value(profile_option) : QString());
 	bool exit_app_on_stream_exit = parser.isSet(stream_exit_option);

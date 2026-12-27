@@ -9,6 +9,7 @@
     <file>StreamView.qml</file>
     <file>StreamMenuWindow.qml</file>
     <file>ConfirmDialog.qml</file>
+    <file>DangerZoneDialog.qml</file>
     <file>RemindDialog.qml</file>
     <file>DialogView.qml</file>
     <file>ManualHostDialog.qml</file>

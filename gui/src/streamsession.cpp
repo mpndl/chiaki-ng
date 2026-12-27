@@ -309,6 +309,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->rumble_haptics_intensity = settings->GetRumbleHapticsIntensity();
 	this->buttons_by_pos = settings->GetButtonsByPosition();
 	this->start_mic_unmuted = settings->GetStartMicUnmuted();
+	this->skip_upnp = settings->GetSkipUpnp();
 	this->port_guessing_enabled = settings->GetPortGuessingEnabled();
 	this->port_guess_count = settings->GetPortGuessCount();
 	this->port_guess_socket_count = settings->GetPortGuessSocketCount();
@@ -390,6 +391,7 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	connected = false;
 	muted = true;
 	mic_connected = false;
+	skip_upnp = connect_info.skip_upnp;
 	port_guessing_enabled = connect_info.port_guessing_enabled;
 	port_guess_count = connect_info.port_guess_count;
 	port_guess_socket_count = connect_info.port_guess_socket_count;
@@ -854,6 +856,24 @@ void StreamSession::Stop()
 void StreamSession::GoToBed()
 {
 	chiaki_session_goto_bed(&session);
+}
+
+void StreamSession::DisconnectWithoutSleep()
+{
+	mic_active.storeRelaxed(false);
+	CHIAKI_LOGI(GetChiakiLog(), "Disconnecting Remote Play session without putting console to sleep");
+	chiaki_session_stop(&session);
+}
+
+void StreamSession::ClearInputState()
+{
+	chiaki_controller_state_set_idle(&keyboard_state);
+	chiaki_controller_state_set_idle(&mouse_stick_state);
+	chiaki_controller_state_set_idle(&touch_state);
+	chiaki_controller_state_set_idle(&dpad_touch_state);
+	touch_tracker.clear();
+	mouse_touch_id = -1;
+	SendFeedbackState();
 }
 
 void StreamSession::ToggleMute()
@@ -2839,6 +2859,9 @@ ChiakiErrorCode StreamSession::InitiatePsnConnection(QString psn_token)
 		CHIAKI_LOGE(log, "!! Failed to initialize session");
 		return CHIAKI_ERR_MEMORY;
 	}
+	chiaki_holepunch_session_set_skip_upnp(
+			holepunch_session,
+			skip_upnp);
 	chiaki_holepunch_session_force_port_guessing(
 			holepunch_session,
 			port_guessing_enabled);

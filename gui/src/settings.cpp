@@ -1092,6 +1092,16 @@ void Settings::SetWifiDroppedNotif(unsigned int percent)
 	settings.setValue("settings/wifi_dropped_notif_percent", percent);
 }
 
+bool Settings::GetSkipUpnp() const
+{
+	return settings.value("settings/skip_upnp", true).toBool();
+}
+
+void Settings::SetSkipUpnp(bool skip)
+{
+	settings.setValue("settings/skip_upnp", skip);
+}
+
 bool Settings::GetPortGuessingEnabled() const
 {
 	return settings.value("settings/port_guessing_enabled", false).toBool();

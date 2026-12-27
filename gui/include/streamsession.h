@@ -103,6 +103,7 @@ class SdeckHapticsWorker;
 		bool buttons_by_pos;
 		bool enable_idr_on_fec_failure;
 		bool start_mic_unmuted;
+		bool skip_upnp;
 		bool port_guessing_enabled;
 		int port_guess_count;
 		int port_guess_socket_count;
@@ -171,6 +172,7 @@ class StreamSession : public QObject
 		bool connected;
 		bool muted;
 		bool mic_connected;
+		bool skip_upnp;
 		bool port_guessing_enabled;
 		int port_guess_count;
 		int port_guess_socket_count;
@@ -349,6 +351,8 @@ class StreamSession : public QObject
 		void Start();
 		void Stop();
 		void GoToBed();
+		void DisconnectWithoutSleep();
+		void ClearInputState();
 	Q_INVOKABLE bool RequestIDR();
 		void ToggleMute();
 		Q_INVOKABLE void toggleGameAudioMute();

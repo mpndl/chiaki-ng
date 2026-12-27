@@ -73,6 +73,11 @@ ChiakiErrorCode chiaki_aia_recover(
 	char **pem_out, size_t *pem_len_out, ChiakiLog *log, const ChiakiAiaControl *control);
 
 bool chiaki_aia_blob_add_pem(const char *pem, size_t pem_len);
+bool chiaki_aia_blob_replace_pem(const char *pem, size_t pem_len);
+
+void chiaki_aia_load_cache(void);
+bool chiaki_aia_cache_store(const char *pem, size_t pem_len);
+void chiaki_aia_cache_remove(void);
 
 char *chiaki_aia_blob_take(size_t *len_out);
 

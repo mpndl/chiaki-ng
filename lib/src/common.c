@@ -3,6 +3,7 @@
 #include <chiaki/common.h>
 
 #include "aia.h"
+#include "cache.h"
 #include <chiaki/fec.h>
 #include <chiaki/random.h>
 
@@ -10,6 +11,7 @@
 
 #include <errno.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 #ifdef _WIN32
@@ -83,6 +85,30 @@ CHIAKI_EXPORT void chiaki_aligned_free(void *ptr)
 #else
 	free(ptr);
 #endif
+}
+
+static char *chiaki_cache_dir_path = NULL;
+
+const char *chiaki_cache_dir(void)
+{
+	return chiaki_cache_dir_path;
+}
+
+CHIAKI_EXPORT void chiaki_lib_set_cache_dir(const char *path)
+{
+	char *copy = NULL;
+	if(path && *path)
+	{
+		size_t len = strlen(path);
+		copy = malloc(len + 1);
+		if(!copy)
+			return;
+		memcpy(copy, path, len + 1);
+	}
+	free(chiaki_cache_dir_path);
+	chiaki_cache_dir_path = copy;
+	if(chiaki_cache_dir_path)
+		chiaki_aia_load_cache();
 }
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_lib_init()

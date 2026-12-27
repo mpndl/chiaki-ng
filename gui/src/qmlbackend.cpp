@@ -1155,6 +1155,8 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
     session_info = connect_info;
     session_stop_intended = false;
     session_go_home_requested = false;
+    session_danger_zone_terminated = false;
+    session_danger_zone_exit_after = false;
     window->setStreamMaxFPS(connect_info.video_profile.max_fps);
     disable_zero_copy = !settings->GetUseZeroCopy();
     {
@@ -1321,6 +1323,10 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         ChiakiFfmpegFrame frame = chiaki_ffmpeg_decoder_pull_frame(decoder, &frames_lost);
         if (!frame.frame)
             return;
+        if (window && window->sessionParked()) {
+            av_frame_free(&frame.frame);
+            return;
+        }
         logDecoderDeliveryStats(static_cast<qint64>(chiaki_time_now_monotonic_us()), frames_lost, frame.recovered);
         logDecoderFramePtsStats(static_cast<qint64>(chiaki_time_now_monotonic_us()), frame.pts, frame.duration);
         if (frame.recovered)
@@ -1363,15 +1369,21 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         }
 
         const bool was_reconnect_attempt = auto_reconnect_active && auto_reconnect_in_flight;
-        const bool intentional = session_stop_intended || session_go_home_requested;
-        const bool should_reconnect = !intentional && !was_reconnect_attempt &&
+        const bool was_parked = window && window->sessionParked();
+        const bool danger_terminated = session_danger_zone_terminated;
+        const bool danger_exit_after = session_danger_zone_exit_after;
+        session_danger_zone_terminated = false;
+        session_danger_zone_exit_after = false;
+        const bool intentional = session_stop_intended || session_go_home_requested || danger_terminated;
+        // Never auto-reconnect while parked (including console login conflicts).
+        const bool should_reconnect = !intentional && !was_parked && !was_reconnect_attempt &&
             settings->GetAutoReconnectEnabled() && isReconnectableQuitReason(reason);
         const bool continuing_reconnect = (was_reconnect_attempt && !intentional) || should_reconnect;
 
         if (was_reconnect_attempt && intentional)
             resetAutoReconnectState();
 
-        if (!continuing_reconnect && chiaki_quit_reason_is_error(reason))
+        if (!continuing_reconnect && chiaki_quit_reason_is_error(reason) && !was_parked)
             emit sessionError(tr("Session has quit"), error_message);
 
         chiaki_log_mutex.lock();
@@ -1385,10 +1397,14 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         }
 
         teardownSession();
+        if (window && was_parked)
+            window->handleParkedSessionEnded(danger_terminated || session_stop_intended);
         emit sessionChanged(session);
 
         sleep_inhibit->release();
         setDiscoveryEnabled(true);
+        if (window && danger_terminated)
+            window->finishDangerZoneTermination(danger_exit_after);
 #ifdef Q_OS_WINDOWS
         qCInfo(chiakiGui) << "Checking sleep state: ";
         if(windows_wake_sleep->getWakeState() == WindowsWakeState::Awake)
@@ -1481,34 +1497,46 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 
 bool QmlBackend::closeRequested()
 {
+    if (session) {
+        // Normal window-close while a session exists must park in QmlMainWindow,
+        // never stop the active PS5 session here.
+        return false;
+    }
+    resetAutoReconnectState();
+    return true;
+}
+
+void QmlBackend::terminateSessionFromDangerZone(bool sleep_console, bool exit_after)
+{
+    qCInfo(chiakiGui) << "Danger Zone: user-initiated session termination; sleep_console=" << sleep_console
+                      << "exit_after=" << exit_after;
+    resetAutoReconnectState();
+    session_stop_intended = true;
+    session_go_home_requested = false;
+    session_from_auto_reconnect = false;
+    session_danger_zone_terminated = true;
+    session_danger_zone_exit_after = exit_after;
     if (!session) {
-        resetAutoReconnectState();
-        return true;
+        session_danger_zone_terminated = false;
+        session_danger_zone_exit_after = false;
+        if (window)
+            window->finishDangerZoneTermination(exit_after);
+        return;
     }
+    if (sleep_console)
+        session->GoToBed();
+    session->DisconnectWithoutSleep();
+}
 
-    bool stop = true;
-    if (session->IsConnected()) {
-        switch (settings->GetDisconnectAction()) {
-        case DisconnectAction::Ask:
-            stop = false;
-            emit sessionStopDialogRequested();
-            break;
-        case DisconnectAction::AlwaysSleep:
-            session->GoToBed();
-            break;
-        default:
-            break;
-        }
-    }
-
-    if (stop) {
-        session_stop_intended = true;
-        session_go_home_requested = false;
-        resetAutoReconnectState();
-        session->Stop();
-    }
-
-    return false;
+void QmlBackend::terminateSessionOnSystemShutdown()
+{
+    qCInfo(chiakiGui) << "System shutdown/logout: cleanly disconnecting without sleep";
+    resetAutoReconnectState();
+    session_stop_intended = true;
+    session_go_home_requested = false;
+    session_from_auto_reconnect = false;
+    if (session)
+        session->DisconnectWithoutSleep();
 }
 
 void QmlBackend::deleteHost(int index)
@@ -1914,7 +1942,7 @@ void QmlBackend::stopSession(bool sleep)
     if (sleep)
         session->GoToBed();
 
-    session->Stop();
+    session->DisconnectWithoutSleep();
 }
 
 void QmlBackend::sessionGoHome()

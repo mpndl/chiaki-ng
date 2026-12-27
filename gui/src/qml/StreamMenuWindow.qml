@@ -40,7 +40,7 @@ Window {
     }
 
     Shortcut {
-        sequence: StandardKey.Cancel
+        sequences: [StandardKey.Cancel]
         onActivated: streamMenuWindow.closeRequested()
     }
 
@@ -106,15 +106,19 @@ Window {
             ToolButton {
                 id: closeButton
                 Layout.rightMargin: 20
-                text: "×"
+                text: Chiaki.session ? qsTr("Park Session (Keep Alive)") : qsTr("Back")
                 padding: 10
-                font.pixelSize: 50
+                font.pixelSize: 18
+                font.bold: true
                 down: activeFocus
                 activeFocusOnTab: true
+                Material.background: Chiaki.session ? Material.accent : undefined
+                Material.roundedScale: Material.SmallScale
                 onClicked: {
-                    if (Chiaki.session)
-                        Chiaki.window.close();
-                    else
+                    if (Chiaki.session) {
+                        streamMenuWindow.closeRequested();
+                        Chiaki.window.parkSession();
+                    } else
                         streamMenuWindow.mainViewRequested();
                 }
                 KeyNavigation.right: volumeSlider
@@ -396,7 +400,29 @@ Window {
                     Chiaki.window.showToast(checked ? qsTr("Compact stats on") : qsTr("Compact stats off"));
                 }
                 KeyNavigation.left: splitRegionButton
+                KeyNavigation.right: dangerZoneButton
                 Keys.onReturnPressed: toggled()
+                Keys.onEscapePressed: streamMenuWindow.closeRequested()
+            }
+
+            ToolSeparator {
+                Layout.leftMargin: -10
+                Layout.rightMargin: -10
+            }
+
+            ToolButton {
+                id: dangerZoneButton
+                text: qsTr("Advanced / Danger Zone: Terminate...")
+                padding: 10
+                flat: true
+                opacity: 0.6
+                enabled: Chiaki.session !== null
+                onClicked: {
+                    streamMenuWindow.closeRequested();
+                    Chiaki.window.openDangerZoneDialog();
+                }
+                KeyNavigation.left: compactStatsButton
+                Keys.onReturnPressed: clicked()
                 Keys.onEscapePressed: streamMenuWindow.closeRequested()
             }
         }

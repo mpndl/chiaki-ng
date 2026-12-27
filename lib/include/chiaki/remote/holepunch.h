@@ -205,6 +205,16 @@ CHIAKI_EXPORT ChiakiHolepunchSession chiaki_holepunch_session_init(
 CHIAKI_EXPORT void chiaki_holepunch_session_force_port_guessing(
     ChiakiHolepunchSession session, bool enabled);
 
+/**
+ * Skip UPnP discovery entirely. Useful on CGNAT or networks without a UPnP
+ * gateway, where discovery would otherwise wait for a timeout.
+ *
+ * @param[in] session Handle to the holepunching session
+ * @param[in] skip Whether to skip UPnP discovery
+ */
+CHIAKI_EXPORT void chiaki_holepunch_session_set_skip_upnp(
+    ChiakiHolepunchSession session, bool skip);
+
 CHIAKI_EXPORT void chiaki_holepunch_session_set_ws_fqdn_override(
     ChiakiHolepunchSession session, const char *fqdn);
 

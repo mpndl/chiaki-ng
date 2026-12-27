@@ -755,6 +755,57 @@ DialogView {
                                 text: qsTr("(L1+R1+L3+R3)")
                             }
                         }
+
+                        Rectangle {
+                            Layout.columnSpan: 3
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.topMargin: 30
+                            Layout.preferredWidth: 860
+                            Layout.preferredHeight: dangerZoneColumn.implicitHeight + 32
+                            color: "#18d32f2f"
+                            border.color: "#d32f2f"
+                            border.width: 2
+                            radius: 8
+
+                            ColumnLayout {
+                                id: dangerZoneColumn
+                                anchors {
+                                    fill: parent
+                                    margins: 16
+                                }
+                                spacing: 10
+
+                                Label {
+                                    text: qsTr("DANGER ZONE — Active Session")
+                                    color: "#ef5350"
+                                    font.bold: true
+                                    font.pixelSize: 20
+                                }
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    opacity: 0.85
+                                    text: qsTr("Closing the window, Alt+F4, or Ctrl+Q only parks the active session and keeps it alive. Terminating requires typed confirmation and will not auto-reconnect.")
+                                }
+
+                                Button {
+                                    id: terminateSessionDangerButton
+                                    text: qsTr("Danger Zone: Terminate Session...")
+                                    enabled: Chiaki.session !== null
+                                    Material.background: enabled ? Material.Red : undefined
+                                    Material.foreground: enabled ? "white" : undefined
+                                    Material.roundedScale: Material.SmallScale
+                                    onClicked: Chiaki.window.openDangerZoneDialog()
+                                }
+
+                                Label {
+                                    visible: !Chiaki.session
+                                    text: qsTr("(No active session)")
+                                    opacity: 0.6
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -949,7 +1000,7 @@ DialogView {
                         onClicked: {
                             Chiaki.settings.vSyncEnabled = checked
                             if (Chiaki.window.runtimeRendererBackend === 1 && Chiaki.settings.restartApplication())
-                                Qt.quit()
+                                Chiaki.window.requestQuitApplication()
                         }
                     }
 
@@ -1000,7 +1051,7 @@ DialogView {
                                 return;
                             Chiaki.settings.directFrameMapping = direct;
                             if (Chiaki.settings.restartApplication())
-                                Qt.quit();
+                                Chiaki.window.requestQuitApplication();
                         }
                     }
 
@@ -1041,7 +1092,7 @@ DialogView {
                                 return;
                             Chiaki.settings.rendererBackend = index;
                             if (Chiaki.settings.restartApplication())
-                                Qt.quit();
+                                Chiaki.window.requestQuitApplication();
                         }
                     }
 
@@ -3171,6 +3222,34 @@ DialogView {
                             visible: Chiaki.settings.psnRefreshToken && Chiaki.settings.psnAuthToken && Chiaki.settings.psnAuthTokenExpiry && Chiaki.settings.psnAccountId
                         }
 
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("UPnP Discovery:")
+                        }
+
+                        C.CheckBox {
+                            id: skipUpnpCheckbox
+                            text: qsTr("Skip UPnP discovery")
+                            checked: Chiaki.settings.skipUpnp
+                            onToggled: Chiaki.settings.skipUpnp = checked
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("(Enabled by default; saves ~7s without UPnP)")
+                        }
+
+                        Label {
+                            Layout.columnSpan: 3
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 700
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                            font.pixelSize: 13
+                            opacity: 0.75
+                            text: qsTr("Enable on CGNAT or networks without a UPnP gateway. Disable if your router supports UPnP port mapping.")
+                        }
 
                         Label {
                             Layout.alignment: Qt.AlignRight

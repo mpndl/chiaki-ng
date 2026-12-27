@@ -172,6 +172,8 @@ public:
     void checkNickname(QString nickname);
 
     bool closeRequested();
+    void terminateSessionFromDangerZone(bool sleep_console, bool exit_after);
+    void terminateSessionOnSystemShutdown();
 
     void setAllowJoystickBackgroundEvents();
 
@@ -318,6 +320,8 @@ private:
     bool session_from_auto_reconnect = false;
     bool session_stop_intended = false;
     bool session_go_home_requested = false;
+    bool session_danger_zone_terminated = false;
+    bool session_danger_zone_exit_after = false;
     int psn_reconnect_tries = 0;
     QThread psn_connection_thread;
     PsnConnectState psn_connect_state;

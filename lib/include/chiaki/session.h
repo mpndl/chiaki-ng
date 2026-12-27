@@ -261,6 +261,7 @@ typedef struct chiaki_session_t
 	bool should_stop;
 	bool ctrl_failed;
 	bool ctrl_session_id_received;
+	bool ctrl_login_success;
 	bool ctrl_login_pin_requested;
 	bool ctrl_first_heartbeat_received;
 	bool login_pin_entered;

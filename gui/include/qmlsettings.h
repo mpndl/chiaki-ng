@@ -85,6 +85,7 @@ class QmlSettings : public QObject
     Q_PROPERTY(QString currentProfile READ currentProfile WRITE setCurrentProfile NOTIFY currentProfileChanged)
     Q_PROPERTY(QVariantList controllerMapping READ controllerMapping NOTIFY controllerMappingChanged)
     Q_PROPERTY(uint wifiDroppedNotif READ wifiDroppedNotif WRITE setWifiDroppedNotif NOTIFY wifiDroppedNotifChanged)
+    Q_PROPERTY(bool skipUpnp READ skipUpnp WRITE setSkipUpnp NOTIFY skipUpnpChanged)
     Q_PROPERTY(bool portGuessingEnabled READ portGuessingEnabled WRITE setPortGuessingEnabled NOTIFY portGuessingEnabledChanged)
     Q_PROPERTY(int portGuessCount READ portGuessCount WRITE setPortGuessCount NOTIFY portGuessCountChanged)
     Q_PROPERTY(int portGuessSocketCount READ portGuessSocketCount WRITE setPortGuessSocketCount NOTIFY portGuessSocketCountChanged)
@@ -381,6 +382,8 @@ public:
 
     uint wifiDroppedNotif() const;
     void setWifiDroppedNotif(uint percent);
+    bool skipUpnp() const;
+    void setSkipUpnp(bool skip);
     bool portGuessingEnabled() const;
     void setPortGuessingEnabled(bool enabled);
     int portGuessCount() const;
@@ -729,6 +732,7 @@ signals:
     void audioOutDeviceChanged();
     void audioInDeviceChanged();
     void wifiDroppedNotifChanged();
+    void skipUpnpChanged();
     void portGuessingEnabledChanged();
     void portGuessCountChanged();
     void portGuessSocketCountChanged();

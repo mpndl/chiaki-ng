@@ -868,6 +868,17 @@ void QmlSettings::setWifiDroppedNotif(const uint percent)
     emit wifiDroppedNotifChanged();
 }
 
+bool QmlSettings::skipUpnp() const
+{
+    return settings->GetSkipUpnp();
+}
+
+void QmlSettings::setSkipUpnp(bool skip)
+{
+    settings->SetSkipUpnp(skip);
+    emit skipUpnpChanged();
+}
+
 bool QmlSettings::portGuessingEnabled() const
 {
     return settings->GetPortGuessingEnabled();
@@ -2198,6 +2209,7 @@ void QmlSettings::refreshAllKeys()
     emit audioOutDeviceChanged();
     emit audioInDeviceChanged();
     emit wifiDroppedNotifChanged();
+    emit skipUpnpChanged();
     emit portGuessingEnabledChanged();
     emit portGuessCountChanged();
     emit portGuessSocketCountChanged();

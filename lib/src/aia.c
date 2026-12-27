@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 #include "aia.h"
+#include "cache.h"
 #include <chiaki/config.h>
 
 #include <chiaki/thread.h>
@@ -16,6 +17,9 @@
 #include <string.h>
 
 #define AIA_PEM_BEGIN "-----BEGIN CERTIFICATE-----"
+#define AIA_PEM_END "-----END CERTIFICATE-----"
+#define AIA_CACHE_FILENAME "aia_issuers.pem"
+#define AIA_CACHE_MAX_SIZE (64 * 1024)
 #define AIA_MAX_HOPS 4
 
 bool chiaki_aia_should_stop(const ChiakiAiaControl *control)
@@ -80,6 +84,186 @@ static ChiakiMutex aia_blob_mutex;
 static char *aia_blob = NULL;
 static size_t aia_blob_size = 0;
 static uint32_t aia_blob_gen = 0;
+
+static bool aia_mem_contains(const char *haystack, size_t haystack_len,
+	const char *needle, size_t needle_len)
+{
+	if(needle_len == 0)
+		return true;
+	if(haystack_len < needle_len)
+		return false;
+	for(size_t i = 0; i <= haystack_len - needle_len; i++)
+	{
+		if(memcmp(haystack + i, needle, needle_len) == 0)
+			return true;
+	}
+	return false;
+}
+
+static bool aia_is_valid_pem_bundle(const char *pem, size_t pem_len)
+{
+	if(!pem || pem_len < sizeof(AIA_PEM_BEGIN) - 1 + sizeof(AIA_PEM_END) - 1 ||
+		pem_len > AIA_CACHE_MAX_SIZE)
+		return false;
+	if(memchr(pem, '\0', pem_len))
+		return false;
+	if(memcmp(pem, AIA_PEM_BEGIN, sizeof(AIA_PEM_BEGIN) - 1) != 0)
+		return false;
+	return aia_mem_contains(pem, pem_len, AIA_PEM_END, sizeof(AIA_PEM_END) - 1);
+}
+
+static char *aia_cache_file_path(void)
+{
+	const char *dir = chiaki_cache_dir();
+	if(!dir || !*dir)
+		return NULL;
+	size_t len = strlen(dir) + 1 + strlen(AIA_CACHE_FILENAME) + 1;
+	char *path = malloc(len);
+	if(!path)
+		return NULL;
+	snprintf(path, len, "%s/%s", dir, AIA_CACHE_FILENAME);
+	return path;
+}
+
+static char *aia_read_cache_file(const char *path, size_t *len_out)
+{
+	*len_out = 0;
+	FILE *file = fopen(path, "rb");
+	if(!file)
+		return NULL;
+	if(fseek(file, 0, SEEK_END) != 0)
+	{
+		fclose(file);
+		return NULL;
+	}
+	long file_size = ftell(file);
+	if(file_size <= 0 || file_size > AIA_CACHE_MAX_SIZE)
+	{
+		fclose(file);
+		return NULL;
+	}
+	rewind(file);
+	char *data = malloc((size_t)file_size + 1);
+	if(!data)
+	{
+		fclose(file);
+		return NULL;
+	}
+	size_t read_len = fread(data, 1, (size_t)file_size, file);
+	bool failed = ferror(file) != 0;
+	fclose(file);
+	if(failed || read_len != (size_t)file_size)
+	{
+		free(data);
+		return NULL;
+	}
+	data[read_len] = 0;
+	if(!aia_is_valid_pem_bundle(data, read_len))
+	{
+		free(data);
+		return NULL;
+	}
+	*len_out = read_len;
+	return data;
+}
+
+static bool aia_write_cache_file(const char *path, const char *data, size_t len)
+{
+	size_t tmp_len = strlen(path) + 5;
+	char *tmp_path = malloc(tmp_len);
+	if(!tmp_path)
+		return false;
+	snprintf(tmp_path, tmp_len, "%s.tmp", path);
+
+	FILE *file = fopen(tmp_path, "wb");
+	if(!file)
+	{
+		free(tmp_path);
+		return false;
+	}
+	bool ok = fwrite(data, 1, len, file) == len && fflush(file) == 0;
+	if(fclose(file) != 0)
+		ok = false;
+	if(ok)
+	{
+#ifdef _WIN32
+		remove(path);
+#endif
+		if(rename(tmp_path, path) != 0)
+			ok = false;
+	}
+	if(!ok)
+		remove(tmp_path);
+	free(tmp_path);
+	return ok;
+}
+
+void chiaki_aia_load_cache(void)
+{
+	char *path = aia_cache_file_path();
+	if(!path)
+		return;
+	size_t len = 0;
+	char *data = aia_read_cache_file(path, &len);
+	if(data)
+	{
+		chiaki_mutex_lock(&aia_blob_mutex);
+		free(aia_blob);
+		aia_blob = data;
+		aia_blob_size = len;
+		aia_blob_gen++;
+		chiaki_mutex_unlock(&aia_blob_mutex);
+	}
+	else
+		remove(path);
+	free(path);
+}
+
+bool chiaki_aia_blob_replace_pem(const char *pem, size_t pem_len)
+{
+	if(!pem || pem_len < sizeof(AIA_PEM_BEGIN) - 1 || pem_len > AIA_CACHE_MAX_SIZE)
+		return false;
+	if(memcmp(pem, AIA_PEM_BEGIN, sizeof(AIA_PEM_BEGIN) - 1) != 0)
+		return false;
+
+	size_t added = pem_len + (pem[pem_len - 1] != '\n' ? 1 : 0);
+	char *copy = malloc(added + 1);
+	if(!copy)
+		return false;
+	memcpy(copy, pem, pem_len);
+	if(pem[pem_len - 1] != '\n')
+		copy[pem_len] = '\n';
+	copy[added] = 0;
+
+	chiaki_mutex_lock(&aia_blob_mutex);
+	free(aia_blob);
+	aia_blob = copy;
+	aia_blob_size = added;
+	aia_blob_gen++;
+	chiaki_mutex_unlock(&aia_blob_mutex);
+	return true;
+}
+
+bool chiaki_aia_cache_store(const char *pem, size_t pem_len)
+{
+	if(!aia_is_valid_pem_bundle(pem, pem_len))
+		return false;
+	char *path = aia_cache_file_path();
+	if(!path)
+		return false;
+	bool ok = aia_write_cache_file(path, pem, pem_len);
+	free(path);
+	return ok;
+}
+
+void chiaki_aia_cache_remove(void)
+{
+	char *path = aia_cache_file_path();
+	if(!path)
+		return;
+	remove(path);
+	free(path);
+}
 
 ChiakiErrorCode chiaki_aia_init(void)
 {

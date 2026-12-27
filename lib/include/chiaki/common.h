@@ -92,6 +92,13 @@ static inline bool chiaki_target_is_ps5(ChiakiTarget target) { return target >= 
  */
 CHIAKI_EXPORT ChiakiErrorCode chiaki_lib_init();
 
+/**
+ * Set the directory Chiaki may use for small persistent caches (such as
+ * verified TLS issuer bundles and STUN server lists). Pass NULL or an empty
+ * string to disable disk caching. Call after chiaki_lib_init().
+ */
+CHIAKI_EXPORT void chiaki_lib_set_cache_dir(const char *path);
+
 typedef enum
 {
 	// values must not change

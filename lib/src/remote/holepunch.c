@@ -53,6 +53,7 @@
 #include <curl/curl.h>
 
 #include "../aia.h"
+#include "../cache.h"
 #if !defined(__SWITCH__) && !defined(__ANDROID__)
 #include <event2/event.h>
 #endif
@@ -329,6 +330,7 @@ typedef struct session_t
     int32_t stun_allocation_increment;
     bool stun_random_allocation;
     bool force_port_guessing;
+    bool skip_upnp;
     int port_guessing_count;
     int port_guessing_socks;
     StunServer stun_server_list[10];
@@ -786,6 +788,7 @@ CHIAKI_EXPORT Session* chiaki_holepunch_session_init(
     session->stun_random_allocation = false;
     session->stun_allocation_increment = -1;
     session->force_port_guessing = false;
+    session->skip_upnp = false;
     session->port_guessing_count = RANDOM_ALLOCATION_GUESSES_NUMBER;
     session->port_guessing_socks = RANDOM_ALLOCATION_SOCKS_NUMBER;
     session->num_stun_servers = 0;
@@ -858,6 +861,12 @@ static void *upnp_discover_thread_func(void *arg)
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_holepunch_upnp_discover(Session *session)
 {
+    if(session->skip_upnp)
+    {
+        CHIAKI_LOGI(session->log, "Skipping UPnP discovery (skip_upnp enabled)");
+        session->gw_status = GATEWAY_STATUS_NOT_FOUND;
+        return CHIAKI_ERR_SUCCESS;
+    }
     session->gw.data = calloc(1, sizeof(struct IGDdatas));
     if(!session->gw.data)
     {
@@ -1786,6 +1795,11 @@ CHIAKI_EXPORT void chiaki_holepunch_session_force_port_guessing(Session *session
     session->force_port_guessing = enabled;
 }
 
+CHIAKI_EXPORT void chiaki_holepunch_session_set_skip_upnp(Session *session, bool skip)
+{
+    session->skip_upnp = skip;
+}
+
 CHIAKI_EXPORT void chiaki_holepunch_session_set_ws_fqdn_override(Session *session, const char *fqdn)
 {
     if(session->ws_fqdn_override)
@@ -2317,6 +2331,13 @@ ws_connect_attempt:
             goto ws_after_recovery;
         }
 
+        if(chiaki_aia_blob_len() > 0)
+        {
+            CHIAKI_LOGI(session->log, "aia: cached issuer chain failed verification, discarding and refreshing");
+            chiaki_aia_blob_reset();
+            chiaki_aia_cache_remove();
+        }
+
         uint8_t *leaf_der = NULL;
         size_t leaf_len = 0;
         if(!chiaki_aia_peek_leaf(session->ws_fqdn, &leaf_der, &leaf_len, session->log, &recovery_control))
@@ -2331,9 +2352,16 @@ ws_connect_attempt:
 
             if(aia_err == CHIAKI_ERR_SUCCESS && recovered)
             {
-                bool cached = chiaki_aia_blob_add_pem(recovered, recovered_len);
+                bool replaced = chiaki_aia_blob_replace_pem(recovered, recovered_len);
+                if(replaced)
+                {
+                    if(chiaki_aia_cache_store(recovered, recovered_len))
+                        CHIAKI_LOGI(session->log, "aia: persisted %zu-byte issuer bundle for future launches", recovered_len);
+                    else
+                        CHIAKI_LOGV(session->log, "aia: issuer bundle could not be persisted to disk");
+                }
                 free(recovered);
-                if(cached)
+                if(replaced)
                     goto ws_connect_attempt;
             }
             else
@@ -5976,6 +6004,161 @@ static ChiakiErrorCode session_message_free(SessionMessage *message)
     return err;
 }
 
+#define STUN_CACHE_FILENAME "stun_servers.txt"
+#define STUN_CACHE_MAX_AGE_SEC (7 * 24 * 60 * 60)
+#define STUN_CACHE_MAX_SIZE (16 * 1024)
+
+static char *stun_cache_file_path(void)
+{
+    const char *dir = chiaki_cache_dir();
+    if(!dir || !*dir)
+        return NULL;
+    size_t len = strlen(dir) + 1 + strlen(STUN_CACHE_FILENAME) + 1;
+    char *path = malloc(len);
+    if(!path)
+        return NULL;
+    snprintf(path, len, "%s/%s", dir, STUN_CACHE_FILENAME);
+    return path;
+}
+
+static bool stun_cache_looks_valid(const char *data, size_t len)
+{
+    if(!data || len == 0 || len > STUN_CACHE_MAX_SIZE)
+        return false;
+    size_t valid_lines = 0;
+    size_t pos = 0;
+    while(pos < len)
+    {
+        size_t start = pos;
+        while(pos < len && data[pos] != '\n' && data[pos] != '\r')
+            pos++;
+        size_t line_len = pos - start;
+        while(pos < len && (data[pos] == '\n' || data[pos] == '\r'))
+            pos++;
+        if(line_len == 0 || data[start] == '#')
+            continue;
+        size_t colon = start;
+        while(colon < start + line_len && data[colon] != ':')
+            colon++;
+        if(colon == start || colon + 1 >= start + line_len || colon - start >= 259)
+            return false;
+        long port = 0;
+        for(size_t i = colon + 1; i < start + line_len; i++)
+        {
+            char c = data[i];
+            if(c < '0' || c > '9')
+                return false;
+            port = port * 10 + (c - '0');
+            if(port > 65535)
+                return false;
+        }
+        if(port <= 0)
+            return false;
+        valid_lines++;
+    }
+    return valid_lines > 0;
+}
+
+static char *stun_cache_read(void)
+{
+    char *path = stun_cache_file_path();
+    if(!path)
+        return NULL;
+    FILE *file = fopen(path, "rb");
+    if(!file)
+    {
+        free(path);
+        return NULL;
+    }
+    char header[128];
+    long long fetched = 0;
+    if(!fgets(header, sizeof(header), file) ||
+        sscanf(header, "# chiaki-ng stun servers v1 %lld", &fetched) != 1)
+    {
+        fclose(file);
+        remove(path);
+        free(path);
+        return NULL;
+    }
+    time_t now = time(NULL);
+    if(fetched <= 0 || now < (time_t)fetched ||
+        (long long)now - fetched > STUN_CACHE_MAX_AGE_SEC)
+    {
+        fclose(file);
+        remove(path);
+        free(path);
+        return NULL;
+    }
+    char *data = malloc(STUN_CACHE_MAX_SIZE + 1);
+    if(!data)
+    {
+        fclose(file);
+        free(path);
+        return NULL;
+    }
+    size_t len = fread(data, 1, STUN_CACHE_MAX_SIZE, file);
+    bool failed = ferror(file) != 0 || !feof(file);
+    fclose(file);
+    if(failed || !stun_cache_looks_valid(data, len))
+    {
+        free(data);
+        remove(path);
+        free(path);
+        return NULL;
+    }
+    data[len] = 0;
+    free(path);
+    return data;
+}
+
+static void stun_cache_write(const char *data, size_t len)
+{
+    if(!data || !stun_cache_looks_valid(data, len))
+        return;
+    char *path = stun_cache_file_path();
+    if(!path)
+        return;
+    size_t tmp_len = strlen(path) + 5;
+    char *tmp_path = malloc(tmp_len);
+    if(!tmp_path)
+    {
+        free(path);
+        return;
+    }
+    snprintf(tmp_path, tmp_len, "%s.tmp", path);
+    FILE *file = fopen(tmp_path, "wb");
+    if(!file)
+    {
+        free(tmp_path);
+        free(path);
+        return;
+    }
+    char header[96];
+    int header_len = snprintf(header, sizeof(header), "# chiaki-ng stun servers v1 %lld\n",
+        (long long)time(NULL));
+    bool ok = header_len > 0 && fwrite(header, 1, (size_t)header_len, file) == (size_t)header_len;
+    if(ok && len > 0)
+        ok = fwrite(data, 1, len, file) == len;
+    if(ok && len > 0 && data[len - 1] != '\n')
+        ok = fputc('\n', file) != EOF;
+    if(ok)
+        ok = fflush(file) == 0;
+    if(fclose(file) != 0)
+        ok = false;
+    if(ok)
+    {
+#ifdef _WIN32
+        remove(path);
+#endif
+        if(rename(tmp_path, path) != 0)
+            ok = false;
+    }
+    if(!ok)
+        remove(tmp_path);
+    free(tmp_path);
+    free(path);
+}
+
 /**
  * Gets stun servers from updated list of online STUN servers
  *
@@ -5986,19 +6169,34 @@ static ChiakiErrorCode get_stun_servers(Session *session)
 {
     ChiakiErrorCode err = CHIAKI_ERR_SUCCESS;
     const char STUN_HOSTS_URL[] = "https://raw.githubusercontent.com/pradt2/always-online-stun/master/valid_hosts.txt";
-    CURL *curl = curl_easy_init();
-    if(!curl)
-    {
-        CHIAKI_LOGE(session->log, "Curl could not init");
-        return CHIAKI_ERR_MEMORY;
-    }
-
     HttpResponseData response_data = {
         .data = malloc(0),
         .size = 0,
     };
+    bool using_cache = false;
+    char *cached = stun_cache_read();
+    if(cached)
+    {
+        free(response_data.data);
+        response_data.data = cached;
+        response_data.size = strlen(cached);
+        using_cache = true;
+        CHIAKI_LOGV(session->log, "get_stun_servers: using cached STUN server list");
+    }
 
-    CURLcode res = curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
+    CURL *curl = NULL;
+    CURLcode res = CURLE_OK;
+    if(!using_cache)
+    {
+        curl = curl_easy_init();
+        if(!curl)
+        {
+            CHIAKI_LOGE(session->log, "Curl could not init");
+            free(response_data.data);
+            return CHIAKI_ERR_MEMORY;
+        }
+
+    res = curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
     if(res != CURLE_OK)
         CHIAKI_LOGW(session->log, "get_stun_servers: CURL setopt CURLOPT_FAILONERROR failed with CURL error %s", curl_easy_strerror(res));
     res = curl_easy_setopt(curl, CURLOPT_TIMEOUT, 10L);
@@ -6029,6 +6227,8 @@ static ChiakiErrorCode get_stun_servers(Session *session)
             err = CHIAKI_ERR_NETWORK;
         }
         goto cleanup;
+    }
+        stun_cache_write(response_data.data, response_data.size);
     }
     // hostname has max of 253 chars + 1 char for colon : + port has max of 4 chars + 1 char for null termination
     char server_strings[10][259];
@@ -6075,10 +6275,15 @@ static ChiakiErrorCode get_stun_servers(Session *session)
     }
 
     free(response_data.data);
-    response_data.data = malloc(0);
+    response_data.data = NULL;
     response_data.size = 0;
-    curl_easy_cleanup(curl);
-    curl = NULL;
+    if(curl)
+    {
+        curl_easy_cleanup(curl);
+        curl = NULL;
+    }
+    if(!ENABLE_IPV6)
+        return err;
     const char STUN_HOSTS_URL_IPV6[] = "https://raw.githubusercontent.com/pradt2/always-online-stun/master/valid_ipv6s.txt";
     curl = curl_easy_init();
     if(!curl)
@@ -6110,11 +6315,11 @@ static ChiakiErrorCode get_stun_servers(Session *session)
         {
             long http_code = 0;
             curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
-            CHIAKI_LOGE(session->log, "Getting IPV6 stun servers from %s failed with HTTP code %ld", STUN_HOSTS_URL, http_code);
+            CHIAKI_LOGE(session->log, "Getting IPV6 stun servers from %s failed with HTTP code %ld", STUN_HOSTS_URL_IPV6, http_code);
             CHIAKI_LOGV(session->log, "Response Body: %.*s.", (int)response_data.size, response_data.data);
             err = CHIAKI_ERR_HTTP_NONOK;
         } else {
-            CHIAKI_LOGE(session->log, "Getting IPV6 stun servers from %s failed with CURL error %s", STUN_HOSTS_URL, curl_easy_strerror(res));
+            CHIAKI_LOGE(session->log, "Getting IPV6 stun servers from %s failed with CURL error %s", STUN_HOSTS_URL_IPV6, curl_easy_strerror(res));
             err = CHIAKI_ERR_NETWORK;
         }
         goto cleanup;
@@ -6168,7 +6373,8 @@ static ChiakiErrorCode get_stun_servers(Session *session)
 
 cleanup:
     free(response_data.data);
-    curl_easy_cleanup(curl);
+    if(curl)
+        curl_easy_cleanup(curl);
     return err;
 }
 
