@@ -89,7 +89,7 @@ extern "C" {
 
 Q_LOGGING_CATEGORY(chiakiGui, "chiaki.gui", QtInfoMsg);
 
-static QString singleInstanceSocketPath()
+QString QmlMainWindow::instanceSocketPath()
 {
 #if defined(Q_OS_WIN)
     return QStringLiteral("chiaki-ng-single-instance");
@@ -2811,20 +2811,6 @@ QmlMainWindow::~QmlMainWindow()
     pl_log_destroy(&placebo_log);
 }
 
-bool QmlMainWindow::notifyRunningInstance()
-{
-    const QString path = singleInstanceSocketPath();
-    QLocalSocket socket;
-    socket.connectToServer(path);
-    if (!socket.waitForConnected(500))
-        return false;
-    socket.write("resume\n");
-    socket.flush();
-    socket.waitForBytesWritten(500);
-    socket.disconnectFromServer();
-    return true;
-}
-
 void QmlMainWindow::ensureTrayIcon()
 {
     if (tray_icon)
@@ -2868,17 +2854,21 @@ void QmlMainWindow::startInstanceServer()
 {
     if (instance_server || direct_stream)
         return;
-    const QString path = singleInstanceSocketPath();
+    const QString path = instanceSocketPath();
     QDir().mkpath(QFileInfo(path).absolutePath());
     QLocalServer::removeServer(path);
     instance_server = new QLocalServer(this);
     connect(instance_server, &QLocalServer::newConnection, this, &QmlMainWindow::handleInstanceConnection);
     if (!instance_server->listen(path)) {
-        qCWarning(chiakiGui) << "Failed to listen on single-instance socket" << path
-                             << instance_server->errorString();
-        delete instance_server;
-        instance_server = nullptr;
-        return;
+        // A killed instance can leave a stale socket behind; remove it and retry once.
+        QLocalServer::removeServer(path);
+        if (!instance_server->listen(path)) {
+            qCWarning(chiakiGui) << "Failed to listen on single-instance socket" << path
+                                 << instance_server->errorString();
+            delete instance_server;
+            instance_server = nullptr;
+            return;
+        }
     }
     qCInfo(chiakiGui) << "Single-instance wakeup socket listening at" << path;
 }
@@ -2922,7 +2912,7 @@ void QmlMainWindow::handleInstanceConnection()
 void QmlMainWindow::updateParkedWindowTitle(bool ended)
 {
     if (ended) {
-        setTitle(tr("chiaki-ng [Session ended while parked]"));
+        setTitle(tr("[Session ended while parked]"));
         if (tray_icon)
             tray_icon->setToolTip(tr("chiaki-ng — Session ended while parked"));
     } else if (sessionParked()) {
@@ -2934,6 +2924,64 @@ void QmlMainWindow::updateParkedWindowTitle(bool ended)
                                                  : unparked_window_title);
         if (tray_icon)
             tray_icon->setToolTip(tr("chiaki-ng"));
+    }
+}
+
+bool QmlMainWindow::hasLiveActiveSession() const
+{
+    return session && session->IsLiveActive();
+}
+
+void QmlMainWindow::clearEndedWhileParkedMessage()
+{
+    pending_ended_while_parked_notice = false;
+    setEndedWhileParkedMessage(QString());
+}
+
+void QmlMainWindow::setEndedWhileParkedMessage(const QString &message)
+{
+    if (ended_while_parked_message == message)
+        return;
+    ended_while_parked_message = message;
+    emit endedWhileParkedChanged();
+}
+
+void QmlMainWindow::showEndedWhileParkedNotice()
+{
+    pending_ended_while_parked_notice = false;
+    if (ended_while_parked_message.isEmpty())
+        setEndedWhileParkedMessage(tr("Session ended while parked (PS5 powered off or disconnected)"));
+    showToast(ended_while_parked_message);
+}
+
+bool QmlMainWindow::isParkedWindowHiddenOrMinimized() const
+{
+    return !isVisible() ||
+           (windowStates() & Qt::WindowMinimized) != 0 ||
+           (tray_icon && tray_icon->isVisible());
+}
+
+void QmlMainWindow::restoreParkedSessionState(bool clear_input)
+{
+    if (!session)
+        return;
+    if (clear_input)
+        session->ClearInputState();
+    session->SetGameAudioMuted(parked_prev_game_audio_muted);
+    session->SetSpectatorMode(parked_prev_spectator_mode);
+}
+
+void QmlMainWindow::restoreMainWindowGeometry()
+{
+    setStreamMaxFPS(60);
+    setStreamWindowAdjustable(false);
+    if (qEnvironmentVariable("XDG_CURRENT_DESKTOP") == "gamescope")
+        return;
+    if (!settings->GetGeometry().isEmpty()) {
+        setGeometry(settings->GetGeometry());
+        normalTime();
+    } else {
+        showMaximized();
     }
 }
 
@@ -2968,8 +3016,12 @@ void QmlMainWindow::cleanupParkedRenderState()
 
 void QmlMainWindow::parkSession()
 {
-    if (!session)
+    if (!hasLiveActiveSession()) {
+        qCInfo(chiakiGui) << "Ignoring park request: no live active session";
+        if (sessionParked() || sessionEndedWhileParked())
+            resumeSessionInternal(true);
         return;
+    }
     if (sessionParked())
         return;
 
@@ -3035,12 +3087,16 @@ void QmlMainWindow::parkSession()
 
 void QmlMainWindow::showWindowAndRaise()
 {
+    if (windowStates() & Qt::WindowMinimized)
+        setWindowStates(windowStates() & ~Qt::WindowMinimized);
     if (parked_previous_window_state & Qt::WindowFullScreen)
         showFullScreen();
     else if (parked_previous_window_state & Qt::WindowMaximized)
         showMaximized();
     else
         showNormal();
+    if (windowStates() & Qt::WindowMinimized)
+        setWindowStates(windowStates() & ~Qt::WindowMinimized);
     raise();
     requestActivate();
 }
@@ -3049,22 +3105,67 @@ void QmlMainWindow::resumeSessionInternal(bool show_resume_toast)
 {
     const bool was_parked = sessionParked();
     const bool was_ended = session_ended_while_parked;
+    const bool live = hasLiveActiveSession();
+
+    // Never claim a session was resumed unless it is actually live and active.
+    if (!live) {
+        if (was_parked) {
+            restoreParkedSessionState(false);
+            session_parked.storeRelease(0);
+            parked_window_minimized = false;
+            parked_tray_available = false;
+            parked_transition_timer.invalidate();
+        }
+
+        if (was_parked || was_ended) {
+            if (tray_icon)
+                tray_icon->hide();
+            updateParkedWindowTitle(false);
+            if (!was_ended) {
+                session_ended_while_parked = true;
+                if (ended_while_parked_message.isEmpty())
+                    setEndedWhileParkedMessage(tr("Session ended while parked (PS5 powered off or disconnected)"));
+                pending_ended_while_parked_notice = true;
+            } else if (ended_while_parked_message.isEmpty()) {
+                setEndedWhileParkedMessage(tr("Session ended while parked (PS5 powered off or disconnected)"));
+            }
+
+            if (show_resume_toast) {
+                showWindowAndRaise();
+                if (was_parked || pending_ended_while_parked_notice)
+                    restoreMainWindowGeometry();
+                if (pending_ended_while_parked_notice)
+                    showEndedWhileParkedNotice();
+            }
+            armQuickNeedSync("session_dead_resume");
+            quick_need_render.storeRelaxed(1);
+            if (isVisible() && isExposed() && width() > 0 && height() > 0)
+                updateSwapchain();
+            if (isVisible())
+                scheduleUpdate(true, UpdateRequestReason::SceneChanged);
+        } else if (show_resume_toast) {
+            showWindowAndRaise();
+        }
+        emit sessionParkedChanged();
+        return;
+    }
+
     if (!was_parked && !was_ended) {
+        if (tray_icon)
+            tray_icon->hide();
         showWindowAndRaise();
         return;
     }
 
+    if (was_parked)
+        restoreParkedSessionState(true);
     session_parked.storeRelease(0);
     parked_window_minimized = false;
     parked_tray_available = false;
     parked_transition_timer.invalidate();
     session_ended_while_parked = false;
-
-    if (was_parked && session) {
-        session->ClearInputState();
-        session->SetGameAudioMuted(parked_prev_game_audio_muted);
-        session->SetSpectatorMode(parked_prev_spectator_mode);
-    }
+    pending_ended_while_parked_notice = false;
+    setEndedWhileParkedMessage(QString());
 
     if (tray_icon)
         tray_icon->hide();
@@ -3101,9 +3202,9 @@ void QmlMainWindow::resumeSession()
 
 void QmlMainWindow::openDangerZoneDialog()
 {
-    if (!session) {
-        if (sessionEndedWhileParked())
-            resumeSession();
+    if (!hasLiveActiveSession()) {
+        if (sessionParked() || sessionEndedWhileParked())
+            resumeSessionInternal(true);
         return;
     }
     releaseMouseToStickCapture("danger_zone");
@@ -3139,29 +3240,46 @@ void QmlMainWindow::finishDangerZoneTermination(bool exitAfter)
 
 void QmlMainWindow::handleParkedSessionEnded(bool userInitiated)
 {
+    const bool was_parked = sessionParked();
     const bool was_ended = session_ended_while_parked;
+    const bool window_hidden_or_minimized = isParkedWindowHiddenOrMinimized();
+
+    if (was_parked)
+        restoreParkedSessionState(false);
+
     session_parked.storeRelease(0);
     parked_window_minimized = false;
     parked_tray_available = false;
     parked_transition_timer.invalidate();
+
     if (userInitiated) {
         session_ended_while_parked = false;
+        pending_ended_while_parked_notice = false;
+        setEndedWhileParkedMessage(QString());
         if (tray_icon)
             tray_icon->hide();
-        updateParkedWindowTitle(false);
-    } else {
+    } else if (!was_ended) {
         session_ended_while_parked = true;
+        const QString message = tr("Session ended while parked (PS5 powered off or disconnected)");
+        setEndedWhileParkedMessage(message);
+        pending_ended_while_parked_notice = window_hidden_or_minimized;
         if (tray_icon && tray_icon->isVisible()) {
-            tray_icon->setToolTip(tr("chiaki-ng — Session ended while parked"));
             if (tray_icon->supportsMessages()) {
                 tray_icon->showMessage(tr("chiaki-ng"),
                                        tr("Session ended while parked"),
                                        QSystemTrayIcon::Warning, 5000);
             }
         }
-        updateParkedWindowTitle(true);
+        if (!window_hidden_or_minimized)
+            showEndedWhileParkedNotice();
+    } else if (pending_ended_while_parked_notice && !window_hidden_or_minimized) {
+        showEndedWhileParkedNotice();
     }
-    if (was_ended || !userInitiated)
+
+    updateParkedWindowTitle(false);
+    if (!userInitiated && tray_icon && tray_icon->isVisible())
+        tray_icon->setToolTip(tr("chiaki-ng — Session ended while parked"));
+    if (was_parked || was_ended)
         qCInfo(chiakiGui) << (userInitiated ? "Parked session terminated by user"
                                             : "PS5 session ended unexpectedly while parked");
     emit sessionParkedChanged();
@@ -3176,14 +3294,30 @@ void QmlMainWindow::maybeAutoResumeParkedWindow()
 {
     if (parked_window_hiding)
         return;
-    if (!sessionParked() && !session_ended_while_parked)
+    const bool parked = sessionParked();
+    const bool ended = session_ended_while_parked;
+    if (!parked && !ended)
         return;
     if (!isVisible())
         return;
-    if (windowState() & Qt::WindowMinimized)
+    if (windowStates() & Qt::WindowMinimized)
         return;
-    qCInfo(chiakiGui) << "Resuming parked session after window activation/focus/restore";
-    resumeSession();
+
+    if (parked) {
+        qCInfo(chiakiGui) << "Resuming parked session after window activation/focus/restore";
+        resumeSession();
+        return;
+    }
+
+    if (ended && pending_ended_while_parked_notice) {
+        showEndedWhileParkedNotice();
+        restoreMainWindowGeometry();
+        armQuickNeedSync("parked_session_ended_restore");
+        quick_need_render.storeRelaxed(1);
+        if (isExposed() && width() > 0 && height() > 0)
+            updateSwapchain();
+        scheduleUpdate(true, UpdateRequestReason::SceneChanged);
+    }
 }
 
 void QmlMainWindow::requestSystemShutdown(const QString &reason)
@@ -3213,7 +3347,7 @@ void QmlMainWindow::forceExitApplication()
 
 void QmlMainWindow::requestQuitApplication()
 {
-    if (session) {
+    if (hasLiveActiveSession()) {
         if (sessionParked() && isVisible())
             resumeSession();
         else
@@ -6237,9 +6371,11 @@ renderer_backend_ready:
         // queue reset below waits only for a render that is drawing queued frames.
         if (!s)
             drainRenderThread();
-        if (s && session_ended_while_parked) {
+        if (s && (session_ended_while_parked || !ended_while_parked_message.isEmpty())) {
             session_ended_while_parked = false;
-            if (tray_icon)
+            pending_ended_while_parked_notice = false;
+            setEndedWhileParkedMessage(QString());
+            if (tray_icon && isVisible() && !(windowStates() & Qt::WindowMinimized))
                 tray_icon->hide();
             updateParkedWindowTitle(false);
             emit sessionParkedChanged();
@@ -6336,18 +6472,10 @@ renderer_backend_ready:
             quick_need_render.storeRelaxed(1);
             setStreamMaxFPS(60);
             setStreamWindowAdjustable(false);
-            if(!session_ended_while_parked && !sessionParked() &&
-                qEnvironmentVariable("XDG_CURRENT_DESKTOP") != "gamescope")
-            {
-                if(!this->settings->GetGeometry().isEmpty())
-                {
-                    setGeometry(this->settings->GetGeometry());
-                    normalTime();
-                }
-                else
-                    showMaximized();
-            }
-            if (!session_ended_while_parked)
+            const bool ended_while_parked_hidden = session_ended_while_parked && isParkedWindowHiddenOrMinimized();
+            if (!ended_while_parked_hidden && !sessionParked())
+                restoreMainWindowGeometry();
+            if (!ended_while_parked_hidden)
                 scheduleUpdate(true, UpdateRequestReason::SceneChanged);
         }
     });
@@ -6431,7 +6559,7 @@ renderer_backend_ready:
         requestSystemShutdown(QStringLiteral("commitDataRequest"));
     });
     connect(this, &QWindow::activeChanged, this, [this]() {
-        if (isActive() && !isRecentParkTransition())
+        if (isActive())
             maybeAutoResumeParkedWindow();
     });
 #if defined(Q_OS_UNIX)
@@ -9156,7 +9284,7 @@ bool QmlMainWindow::handleShortcut(QKeyEvent *event)
         emit menuRequested();
         return true;
     case Qt::Key_Q:
-        if (session) {
+        if (hasLiveActiveSession()) {
             if (sessionParked() && isVisible())
                 resumeSession();
             else
@@ -9241,7 +9369,7 @@ bool QmlMainWindow::event(QEvent *event)
         if (state_event->oldState() & Qt::WindowMinimized)
             QTimer::singleShot(0, this, &QmlMainWindow::maybeAutoResumeParkedWindow);
     } else if (event->type() == QEvent::WindowActivate) {
-        if (!parked_window_hiding && !isRecentParkTransition())
+        if (!parked_window_hiding)
             QTimer::singleShot(0, this, &QmlMainWindow::maybeAutoResumeParkedWindow);
     } else if (event->type() == QEvent::FocusIn) {
         if (!parked_window_hiding && !isRecentParkTransition())
@@ -9326,7 +9454,7 @@ bool QmlMainWindow::event(QEvent *event)
         QGuiApplication::sendEvent(quick_window, event);
         break;
     case QEvent::Close:
-        if (!force_quit && session) {
+        if (!force_quit && hasLiveActiveSession()) {
             event->ignore();
             parkSession();
             return true;

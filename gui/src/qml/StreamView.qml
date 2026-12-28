@@ -1240,7 +1240,7 @@ Item {
                 padding: 10
                 flat: true
                 opacity: 0.6
-                enabled: Chiaki.session !== null
+                enabled: Chiaki.session !== null && Chiaki.session.connected && Chiaki.window.hasLiveActiveSession()
                 onClicked: {
                     menuController.close();
                     Chiaki.window.openDangerZoneDialog();
@@ -2192,6 +2192,8 @@ Item {
 
         function onSessionChanged() {
             if (!Chiaki.session) {
+                if (Chiaki.window.sessionEndedWhileParked || Chiaki.window.endedWhileParkedMessage.length > 0)
+                    return;
                 if (errorTitleLabel.text)
                     closeTimer.start();
                 else

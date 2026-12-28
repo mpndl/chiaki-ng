@@ -8,6 +8,7 @@ import org.streetpea.chiaking
 Pane {
     padding: 0
     id: consolePane
+    objectName: "mainView"
     StackView.onActivated: {
         forceActiveFocus(Qt.TabFocusReason);
         Chiaki.settings.refreshQualityPresetState();

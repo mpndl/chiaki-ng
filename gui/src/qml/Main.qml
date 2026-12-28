@@ -135,7 +135,7 @@ Item {
         }
         if (stack.depth > 1)
             stack.pop(stack.get(0));
-        else
+        else if (!stack.currentItem || stack.currentItem.objectName !== "mainView")
             stack.replace(stack.get(0), mainViewComponent);
     }
 
@@ -528,6 +528,52 @@ Item {
         }
     }
 
+    Rectangle {
+        id: endedWhileParkedBanner
+        z: 1500
+        visible: !Chiaki.autoReconnectActive &&
+                 Chiaki.window.endedWhileParkedMessage.length > 0 &&
+                 (!Chiaki.session || Chiaki.window.sessionEndedWhileParked)
+        anchors {
+            bottom: parent.bottom
+            horizontalCenter: parent.horizontalCenter
+            bottomMargin: 24
+        }
+        width: Math.min(root.width - 80, endedWhileParkedLabel.implicitWidth + 180)
+        height: endedWhileParkedLabel.implicitHeight + 28
+        radius: 10
+        color: "#dd3a1212"
+        border.color: "#ef5350"
+        border.width: 2
+
+        RowLayout {
+            anchors {
+                fill: parent
+                leftMargin: 20
+                rightMargin: 12
+            }
+            spacing: 12
+
+            Label {
+                id: endedWhileParkedLabel
+                Layout.fillWidth: true
+                color: "white"
+                font.pixelSize: 16
+                font.bold: true
+                wrapMode: Text.WordWrap
+                text: Chiaki.window.endedWhileParkedMessage
+            }
+
+            Button {
+                text: qsTr("Dismiss")
+                flat: true
+                focusPolicy: Qt.NoFocus
+                Material.roundedScale: Material.SmallScale
+                onClicked: Chiaki.window.clearEndedWhileParkedMessage()
+            }
+        }
+    }
+
     ToastOverlay {
         id: toastOverlay
         z: 2000
@@ -538,6 +584,16 @@ Item {
 
         function onToastRequested(message) {
             toastOverlay.show(message);
+        }
+
+        function onSessionParkedChanged() {
+            if (Chiaki.window.sessionEndedWhileParked || Chiaki.window.endedWhileParkedMessage.length > 0)
+                root.showMainView();
+        }
+
+        function onEndedWhileParkedChanged() {
+            if (Chiaki.window.endedWhileParkedMessage.length > 0)
+                root.showMainView();
         }
     }
 
@@ -655,6 +711,8 @@ Item {
         function onSessionChanged() {
             if (Chiaki.session)
                 root.showStreamView();
+            else if (Chiaki.window.sessionEndedWhileParked || Chiaki.window.endedWhileParkedMessage.length > 0)
+                root.showMainView();
         }
 
         function onShowPsnView() {

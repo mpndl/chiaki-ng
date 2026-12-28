@@ -1369,14 +1369,15 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         }
 
         const bool was_reconnect_attempt = auto_reconnect_active && auto_reconnect_in_flight;
-        const bool was_parked = window && window->sessionParked();
+        const bool was_parked = window && (window->sessionParked() || window->sessionEndedWhileParked());
         const bool danger_terminated = session_danger_zone_terminated;
         const bool danger_exit_after = session_danger_zone_exit_after;
         session_danger_zone_terminated = false;
         session_danger_zone_exit_after = false;
         const bool intentional = session_stop_intended || session_go_home_requested || danger_terminated;
-        // Never auto-reconnect while parked (including console login conflicts).
-        const bool should_reconnect = !intentional && !was_parked && !was_reconnect_attempt &&
+        // Console takeover/login conflicts and clean shutdowns are not reconnectable;
+        // genuinely reconnectable network failures still honor the auto-reconnect setting.
+        const bool should_reconnect = !intentional && !was_reconnect_attempt &&
             settings->GetAutoReconnectEnabled() && isReconnectableQuitReason(reason);
         const bool continuing_reconnect = (was_reconnect_attempt && !intentional) || should_reconnect;
 
@@ -1396,12 +1397,11 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             logged_hw_transfer_failures.clear();
         }
 
+        sleep_inhibit->release();
         teardownSession();
         if (window && was_parked)
             window->handleParkedSessionEnded(danger_terminated || session_stop_intended);
         emit sessionChanged(session);
-
-        sleep_inhibit->release();
         setDiscoveryEnabled(true);
         if (window && danger_terminated)
             window->finishDangerZoneTermination(danger_exit_after);
@@ -1497,8 +1497,8 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 
 bool QmlBackend::closeRequested()
 {
-    if (session) {
-        // Normal window-close while a session exists must park in QmlMainWindow,
+    if (session && session->IsLiveActive()) {
+        // Normal window-close while a live session exists must park in QmlMainWindow,
         // never stop the active PS5 session here.
         return false;
     }

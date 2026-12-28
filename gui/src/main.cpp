@@ -40,6 +40,9 @@ int main(int argc, char *argv[]) { return real_main(argc, argv); }
 
 #include <QCommandLineParser>
 #include <QDir>
+#include <QFileInfo>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QMap>
 #include <QStandardPaths>
 #include <QSurfaceFormat>
@@ -208,8 +211,29 @@ int real_main(int argc, char *argv[])
 	parser.process(app);
 	QStringList args = parser.positionalArguments();
 
-	if(args.isEmpty() && QmlMainWindow::notifyRunningInstance())
-		return 0;
+	if(args.isEmpty())
+	{
+		const QString socket_path = QmlMainWindow::instanceSocketPath();
+		QLocalSocket socket;
+		socket.connectToServer(socket_path);
+		if(socket.waitForConnected(500))
+		{
+			socket.write("resume\n");
+			socket.flush();
+			socket.waitForBytesWritten(500);
+			socket.disconnectFromServer();
+			return 0;
+		}
+		if(socket.error() == QLocalSocket::ConnectionRefusedError ||
+			socket.error() == QLocalSocket::ServerNotFoundError)
+		{
+			if(QFileInfo::exists(socket_path))
+			{
+				qCInfo(chiakiGui) << "Removing stale single-instance socket" << socket_path;
+				QLocalServer::removeServer(socket_path);
+			}
+		}
+	}
 
 	Settings settings(parser.isSet(profile_option) ? parser.value(profile_option) : QString());
 	bool exit_app_on_stream_exit = parser.isSet(stream_exit_option);

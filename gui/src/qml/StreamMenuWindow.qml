@@ -416,7 +416,7 @@ Window {
                 padding: 10
                 flat: true
                 opacity: 0.6
-                enabled: Chiaki.session !== null
+                enabled: Chiaki.session !== null && Chiaki.session.connected && Chiaki.window.hasLiveActiveSession()
                 onClicked: {
                     streamMenuWindow.closeRequested();
                     Chiaki.window.openDangerZoneDialog();

@@ -792,7 +792,7 @@ DialogView {
                                 Button {
                                     id: terminateSessionDangerButton
                                     text: qsTr("Danger Zone: Terminate Session...")
-                                    enabled: Chiaki.session !== null
+                                    enabled: Chiaki.session !== null && Chiaki.session.connected && Chiaki.window.hasLiveActiveSession()
                                     Material.background: enabled ? Material.Red : undefined
                                     Material.foreground: enabled ? "white" : undefined
                                     Material.roundedScale: Material.SmallScale

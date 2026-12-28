@@ -388,7 +388,9 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	rumble_haptics_on(false)
 {
 	mic_buf.buf = nullptr;
-	connected = false;
+	connected.storeRelease(0);
+	quit_received.storeRelease(0);
+	stop_requested.storeRelease(0);
 	muted = true;
 	mic_connected = false;
 	skip_upnp = connect_info.skip_upnp;
@@ -829,7 +831,10 @@ StreamSession::~StreamSession()
 
 void StreamSession::Start()
 {
+	if (stop_requested.loadAcquire() != 0)
+		return;
 	// Every new session starts unmuted and with controller input enabled.
+	quit_received.storeRelease(0);
 	chiaki_controller_state_set_idle(&mouse_stick_state);
 	if (game_audio_muted.fetchAndStoreAcquire(0) != 0)
 		emit GameAudioMutedChanged();
@@ -849,6 +854,7 @@ void StreamSession::Start()
 
 void StreamSession::Stop()
 {
+	stop_requested.storeRelease(1);
 	mic_active.storeRelaxed(false);
 	chiaki_session_stop(&session);
 }
@@ -860,6 +866,7 @@ void StreamSession::GoToBed()
 
 void StreamSession::DisconnectWithoutSleep()
 {
+	stop_requested.storeRelease(1);
 	mic_active.storeRelaxed(false);
 	CHIAKI_LOGI(GetChiakiLog(), "Disconnecting Remote Play session without putting console to sleep");
 	chiaki_session_stop(&session);
@@ -873,7 +880,8 @@ void StreamSession::ClearInputState()
 	chiaki_controller_state_set_idle(&dpad_touch_state);
 	touch_tracker.clear();
 	mouse_touch_id = -1;
-	SendFeedbackState();
+	if (session_started && IsLiveActive())
+		SendFeedbackState();
 }
 
 void StreamSession::ToggleMute()
@@ -943,7 +951,7 @@ void StreamSession::SetSpectatorMode(bool enabled)
 	spectator_mode = enabled;
 	emit SpectatorModeChanged();
 	// Immediately send neutral input (when entering) or the current input (when leaving).
-	if (session_started)
+	if (session_started && IsLiveActive())
 		SendFeedbackState();
 }
 
@@ -2489,16 +2497,18 @@ void StreamSession::Event(ChiakiEvent *event)
 	{
 		case CHIAKI_EVENT_CONNECTED:
 			connect_timer.invalidate();
-			connected = true;
+			connected.storeRelease(1);
+			quit_received.storeRelease(0);
 			emit ConnectedChanged();
 			break;
 		case CHIAKI_EVENT_QUIT:
-			if(!connected && !holepunch_session && chiaki_quit_reason_is_error(event->quit.reason) && connect_timer.elapsed() < SESSION_RETRY_SECONDS * 1000)
+			if(stop_requested.loadAcquire() == 0 && !IsConnected() && !holepunch_session && chiaki_quit_reason_is_error(event->quit.reason) && connect_timer.elapsed() < SESSION_RETRY_SECONDS * 1000)
 			{
 				QTimer::singleShot(SESSION_RETRY_SECONDS / 3, this, &StreamSession::Start);
 				return;
 			}
-			connected = false;
+			quit_received.storeRelease(1);
+			connected.storeRelease(0);
 			emit ConnectedChanged();
 			emit SessionQuit(event->quit.reason, event->quit.reason_str ? QString::fromUtf8(event->quit.reason_str) : QString());
 			break;

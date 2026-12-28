@@ -169,7 +169,9 @@ class StreamSession : public QObject
 		ChiakiSession session;
 		ChiakiOpusDecoder opus_decoder;
 		ChiakiOpusEncoder opus_encoder;
-		bool connected;
+		QAtomicInteger<int> connected{0};
+		QAtomicInteger<int> quit_received{0};
+		QAtomicInteger<int> stop_requested{0};
 		bool muted;
 		bool mic_connected;
 		bool skip_upnp;
@@ -345,8 +347,10 @@ class StreamSession : public QObject
 		explicit StreamSession(const StreamSessionConnectInfo &connect_info, QObject *parent = nullptr);
 		~StreamSession();
 
-		bool IsConnected()	{ return connected; }
-		bool IsConnecting()	{ return connect_timer.isValid(); }
+		bool IsConnected() const	{ return connected.loadAcquire() != 0; }
+		bool IsConnecting() const	{ return connect_timer.isValid(); }
+		bool IsQuitting() const		{ return quit_received.loadAcquire() != 0 || stop_requested.loadAcquire() != 0; }
+		bool IsLiveActive() const	{ return session_started && IsConnected() && !IsQuitting(); }
 
 		void Start();
 		void Stop();
@@ -360,7 +364,7 @@ class StreamSession : public QObject
 		void SetLoginPIN(const QString &pin);
 		void GoHome();
 		QString GetHost() { return host; }
-		bool GetConnected() { return connected; }
+		bool GetConnected() const { return IsConnected(); }
 		double GetMeasuredBitrate()	{ return measured_bitrate; }
 		double GetAveragePacketLoss()	{ return average_packet_loss; }
 		double GetRttMs() const	{ return static_cast<double>(session.rtt_us) / 1000.0; }

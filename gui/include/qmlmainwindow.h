@@ -84,6 +84,7 @@ class QmlMainWindow : public QWindow
     Q_PROPERTY(bool sessionParked READ sessionParked NOTIFY sessionParkedChanged)
     Q_PROPERTY(bool sessionParkedOverlayVisible READ sessionParkedOverlayVisible NOTIFY sessionParkedChanged)
     Q_PROPERTY(bool sessionEndedWhileParked READ sessionEndedWhileParked NOTIFY sessionParkedChanged)
+    Q_PROPERTY(QString endedWhileParkedMessage READ endedWhileParkedMessage NOTIFY endedWhileParkedChanged)
 
 public:
     enum class UpdateRequestReason {
@@ -199,10 +200,13 @@ public:
     Q_INVOKABLE void terminateSessionDangerZone(bool sleepConsole, bool exitAfter = false);
     Q_INVOKABLE void forceExitApplication();
     Q_INVOKABLE void requestQuitApplication();
+    Q_INVOKABLE bool hasLiveActiveSession() const;
+    Q_INVOKABLE void clearEndedWhileParkedMessage();
     bool sessionParked() const { return session_parked.loadAcquire() != 0; }
     bool sessionParkedOverlayVisible() const { return sessionParked() && !parked_tray_available; }
     bool sessionEndedWhileParked() const { return session_ended_while_parked; }
-    static bool notifyRunningInstance();
+    QString endedWhileParkedMessage() const { return ended_while_parked_message; }
+    static QString instanceSocketPath();
     void handleParkedSessionEnded(bool userInitiated);
     void finishDangerZoneTermination(bool exitAfter);
     void armVerbosePlaceboQuietWindow();
@@ -242,6 +246,7 @@ signals:
     void splitCropPresetsChanged();
     void splitPeekActiveChanged();
     void sessionParkedChanged();
+    void endedWhileParkedChanged();
     void dangerZoneDialogRequested();
     void toastRequested(const QString &message);
 
@@ -337,6 +342,11 @@ private:
     void decayMouseToStick();
     void resumeSessionInternal(bool show_resume_toast);
     void showWindowAndRaise();
+    void restoreMainWindowGeometry();
+    void restoreParkedSessionState(bool clear_input);
+    void setEndedWhileParkedMessage(const QString &message);
+    void showEndedWhileParkedNotice();
+    bool isParkedWindowHiddenOrMinimized() const;
     void cleanupParkedRenderState();
     void startInstanceServer();
     void cleanupInstanceServer();
@@ -443,6 +453,8 @@ private:
     // Park / keep-alive state.
     QAtomicInteger<int> session_parked{0};
     bool session_ended_while_parked = false;
+    bool pending_ended_while_parked_notice = false;
+    QString ended_while_parked_message;
     bool parked_prev_game_audio_muted = false;
     bool parked_prev_spectator_mode = false;
     bool parked_window_minimized = false;
