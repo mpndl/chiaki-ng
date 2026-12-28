@@ -2744,6 +2744,122 @@ DialogView {
                             Layout.alignment: Qt.AlignHCenter
                             Label {
                                 Layout.alignment: Qt.AlignRight
+                                text: qsTr("Split-Screen Crop Shortcut:")
+                            }
+                            C.CheckBox {
+                                id: cropShortcutEnabled
+                                text: qsTr("Enable Controller Crop Shortcut")
+                                checked: Chiaki.settings.cropShortcutEnabled
+                                onToggled: Chiaki.settings.cropShortcutEnabled = checked
+                                KeyNavigation.priority: KeyNavigation.BeforeItem
+                                KeyNavigation.up: disableControllerStreamMenuShortcut
+                                KeyNavigation.left: cropShortcutEnabled
+                                KeyNavigation.right: cropShortcutEnabled
+                                KeyNavigation.down: {
+                                    if(cropShortcut1.visible)
+                                        cropShortcut1
+                                    else
+                                        backgroundController
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            spacing: 10
+                            visible: Chiaki.settings.cropShortcutEnabled
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Crop Shortcut Combo:")
+                            }
+
+                            C.ComboBox {
+                                id: cropShortcut1
+                                implicitContentWidthPolicy: ComboBox.WidestText
+                                firstInFocusChain: false
+                                model: [qsTr("Not Used"), qsTr("Cross"), qsTr("Moon"), qsTr("Box"), qsTr("Pyramid"), qsTr("Dpad Left"), qsTr("Dpad Right"), qsTr("Dpad Up"), qsTr("Dpad Down"), qsTr("L1"), qsTr("R1"), qsTr("L3"), qsTr("R3"), qsTr("Options"), qsTr("Share"), qsTr("Touchpad"), qsTr("PS")]
+                                currentIndex: Chiaki.settings.cropShortcut1
+                                onActivated: index => Chiaki.settings.cropShortcut1 = index
+                                KeyNavigation.priority: {
+                                    if(!popup.visible)
+                                        KeyNavigation.BeforeItem
+                                    else
+                                        KeyNavigation.AfterItem
+                                }
+                                KeyNavigation.up: cropShortcutEnabled
+                                KeyNavigation.down: backgroundController
+                                KeyNavigation.left: cropShortcut1
+                                KeyNavigation.right: cropShortcut2
+                            }
+
+                            C.ComboBox {
+                                id: cropShortcut2
+                                implicitContentWidthPolicy: ComboBox.WidestText
+                                firstInFocusChain: false
+                                model: [qsTr("Not Used"), qsTr("Cross"), qsTr("Moon"), qsTr("Box"), qsTr("Pyramid"), qsTr("Dpad Left"), qsTr("Dpad Right"), qsTr("Dpad Up"), qsTr("Dpad Down"), qsTr("L1"), qsTr("R1"), qsTr("L3"), qsTr("R3"), qsTr("Options"), qsTr("Share"), qsTr("Touchpad"), qsTr("PS")]
+                                currentIndex: Chiaki.settings.cropShortcut2
+                                onActivated: index => Chiaki.settings.cropShortcut2 = index
+                                KeyNavigation.priority: {
+                                    if(!popup.visible)
+                                        KeyNavigation.BeforeItem
+                                    else
+                                        KeyNavigation.AfterItem
+                                }
+                                KeyNavigation.up: cropShortcutEnabled
+                                KeyNavigation.down: backgroundController
+                                KeyNavigation.left: cropShortcut1
+                                KeyNavigation.right: cropShortcut3
+                            }
+
+                            C.ComboBox {
+                                id: cropShortcut3
+                                implicitContentWidthPolicy: ComboBox.WidestText
+                                firstInFocusChain: false
+                                model: [qsTr("Not Used"), qsTr("Cross"), qsTr("Moon"), qsTr("Box"), qsTr("Pyramid"), qsTr("Dpad Left"), qsTr("Dpad Right"), qsTr("Dpad Up"), qsTr("Dpad Down"), qsTr("L1"), qsTr("R1"), qsTr("L3"), qsTr("R3"), qsTr("Options"), qsTr("Share"), qsTr("Touchpad"), qsTr("PS")]
+                                currentIndex: Chiaki.settings.cropShortcut3
+                                onActivated: index => Chiaki.settings.cropShortcut3 = index
+                                KeyNavigation.priority: {
+                                    if(!popup.visible)
+                                        KeyNavigation.BeforeItem
+                                    else
+                                        KeyNavigation.AfterItem
+                                }
+                                KeyNavigation.up: cropShortcutEnabled
+                                KeyNavigation.down: backgroundController
+                                KeyNavigation.left: cropShortcut2
+                                KeyNavigation.right: cropShortcut4
+                            }
+
+                            C.ComboBox {
+                                id: cropShortcut4
+                                implicitContentWidthPolicy: ComboBox.WidestText
+                                firstInFocusChain: false
+                                model: [qsTr("Not Used"), qsTr("Cross"), qsTr("Moon"), qsTr("Box"), qsTr("Pyramid"), qsTr("Dpad Left"), qsTr("Dpad Right"), qsTr("Dpad Up"), qsTr("Dpad Down"), qsTr("L1"), qsTr("R1"), qsTr("L3"), qsTr("R3"), qsTr("Options"), qsTr("Share"), qsTr("Touchpad"), qsTr("PS")]
+                                currentIndex: Chiaki.settings.cropShortcut4
+                                onActivated: index => Chiaki.settings.cropShortcut4 = index
+                                KeyNavigation.priority: {
+                                    if(!popup.visible)
+                                        KeyNavigation.BeforeItem
+                                    else
+                                        KeyNavigation.AfterItem
+                                }
+                                KeyNavigation.up: cropShortcutEnabled
+                                KeyNavigation.down: backgroundController
+                                KeyNavigation.left: cropShortcut3
+                                KeyNavigation.right: cropShortcut4
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("(L1 + R1 + D-Pad Down)")
+                            }
+                        }
+
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
                                 text: qsTr("Background Controller Events:")
                             }
                             C.CheckBox {

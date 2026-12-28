@@ -14,7 +14,7 @@ class QmlController : public QObject
     Q_PROPERTY(bool playStation READ isPS CONSTANT)
 
 public:
-    QmlController(Controller *controller, uint32_t shortcut, QObject *target, QObject *parent = nullptr);
+    QmlController(Controller *controller, uint32_t shortcut, uint32_t crop_shortcut, QObject *target, QObject *parent = nullptr);
     ~QmlController();
 
     bool isDualSense() const;
@@ -23,15 +23,21 @@ public:
     bool isDualSenseEdge() const;
     bool isPS() const;
     void setEscapeShortcut(uint32_t shortcut) { escape_shortcut = shortcut; };
+    void setCropShortcut(uint32_t shortcut) { crop_shortcut = shortcut; };
     QString GetGUID() const;
     QString GetVIDPID() const;
+
+signals:
+    void cropShortcutTriggered();
 
 private:
     void sendKey(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier);
 
     QObject *target = {};
     uint32_t escape_shortcut = 0;
+    uint32_t crop_shortcut = 0;
     uint32_t old_buttons = 0;
+    qint64 last_crop_shortcut_trigger_ms = 0;
     Controller *controller = {};
     QTimer *repeat_timer = {};
     int repeat_running = 0;

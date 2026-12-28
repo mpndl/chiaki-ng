@@ -24,10 +24,11 @@ static QVector<QPair<uint32_t, Qt::Key>> key_map = {
     { CHIAKI_CONTROLLER_BUTTON_R3, Qt::Key_F2},
 };
 
-QmlController::QmlController(Controller *c, uint32_t shortcut, QObject *t, QObject *parent)
+QmlController::QmlController(Controller *c, uint32_t shortcut, uint32_t crop_shortcut, QObject *t, QObject *parent)
     : QObject(parent)
     , target(t)
     , escape_shortcut(shortcut)
+    , crop_shortcut(crop_shortcut)
     , controller(c)
 {
     repeat_timer = new QTimer(this);
@@ -69,6 +70,16 @@ QmlController::QmlController(Controller *c, uint32_t shortcut, QObject *t, QObje
 
         if ((old_buttons & escape_shortcut) == escape_shortcut && (buttons & escape_shortcut) != escape_shortcut)
             sendKey(Qt::Key_O, Qt::ControlModifier);
+
+        if (this->crop_shortcut &&
+            (old_buttons & this->crop_shortcut) == this->crop_shortcut &&
+            (buttons & this->crop_shortcut) != this->crop_shortcut) {
+            const qint64 now = QDateTime::currentMSecsSinceEpoch();
+            if (now - last_crop_shortcut_trigger_ms >= 250) {
+                last_crop_shortcut_trigger_ms = now;
+                emit cropShortcutTriggered();
+            }
+        }
 
         old_buttons = buttons;
     });

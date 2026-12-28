@@ -113,6 +113,11 @@ class QmlSettings : public QObject
     Q_PROPERTY(uint streamMenuShortcut2 READ streamMenuShortcut2 WRITE setStreamMenuShortcut2 NOTIFY streamMenuShortcut2Changed)
     Q_PROPERTY(uint streamMenuShortcut3 READ streamMenuShortcut3 WRITE setStreamMenuShortcut3 NOTIFY streamMenuShortcut3Changed)
     Q_PROPERTY(uint streamMenuShortcut4 READ streamMenuShortcut4 WRITE setStreamMenuShortcut4 NOTIFY streamMenuShortcut4Changed)
+    Q_PROPERTY(bool cropShortcutEnabled READ cropShortcutEnabled WRITE setCropShortcutEnabled NOTIFY cropShortcutEnabledChanged)
+    Q_PROPERTY(uint cropShortcut1 READ cropShortcut1 WRITE setCropShortcut1 NOTIFY cropShortcut1Changed)
+    Q_PROPERTY(uint cropShortcut2 READ cropShortcut2 WRITE setCropShortcut2 NOTIFY cropShortcut2Changed)
+    Q_PROPERTY(uint cropShortcut3 READ cropShortcut3 WRITE setCropShortcut3 NOTIFY cropShortcut3Changed)
+    Q_PROPERTY(uint cropShortcut4 READ cropShortcut4 WRITE setCropShortcut4 NOTIFY cropShortcut4Changed)
     Q_PROPERTY(int placeboUpscaler READ placeboUpscaler WRITE setPlaceboUpscaler NOTIFY placeboUpscalerChanged)
     Q_PROPERTY(int placeboPlaneUpscaler READ placeboPlaneUpscaler WRITE setPlaceboPlaneUpscaler NOTIFY placeboPlaneUpscalerChanged)
 	Q_PROPERTY(int placeboDownscaler READ placeboDownscaler WRITE setPlaceboDownscaler NOTIFY placeboDownscalerChanged)
@@ -645,6 +650,21 @@ public:
     uint streamMenuShortcut4() const;
     void setStreamMenuShortcut4(uint button);
 
+    bool cropShortcutEnabled() const;
+    void setCropShortcutEnabled(bool enabled);
+
+    uint cropShortcut1() const;
+    void setCropShortcut1(uint button);
+
+    uint cropShortcut2() const;
+    void setCropShortcut2(uint button);
+
+    uint cropShortcut3() const;
+    void setCropShortcut3(uint button);
+
+    uint cropShortcut4() const;
+    void setCropShortcut4(uint button);
+
     QString currentProfile() const;
     void setCurrentProfile(const QString &profile);
 
@@ -672,6 +692,7 @@ public:
     Q_INVOKABLE void deleteProfile(QString profile);
     Q_INVOKABLE QString stringForDpadShortcut() const;
     Q_INVOKABLE QString stringForStreamMenuShortcut() const;
+    Q_INVOKABLE QString stringForCropShortcut() const;
     Q_INVOKABLE bool applyQualityPreset(const QString &preset);
 
 signals:
@@ -773,6 +794,11 @@ signals:
     void streamMenuShortcut2Changed();
     void streamMenuShortcut3Changed();
     void streamMenuShortcut4Changed();
+    void cropShortcutEnabledChanged();
+    void cropShortcut1Changed();
+    void cropShortcut2Changed();
+    void cropShortcut3Changed();
+    void cropShortcut4Changed();
     void controllerMappingChanged();
     void packetLossReportedMaxChanged();
     void iDROnFECFailureEnabledChanged();

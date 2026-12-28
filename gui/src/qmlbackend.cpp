@@ -339,6 +339,11 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(settings_qml, &QmlSettings::streamMenuShortcut2Changed, this, &QmlBackend::updateStreamShortcut);
     connect(settings_qml, &QmlSettings::streamMenuShortcut3Changed, this, &QmlBackend::updateStreamShortcut);
     connect(settings_qml, &QmlSettings::streamMenuShortcut4Changed, this, &QmlBackend::updateStreamShortcut);
+    connect(settings_qml, &QmlSettings::cropShortcutEnabledChanged, this, &QmlBackend::updateStreamShortcut);
+    connect(settings_qml, &QmlSettings::cropShortcut1Changed, this, &QmlBackend::updateStreamShortcut);
+    connect(settings_qml, &QmlSettings::cropShortcut2Changed, this, &QmlBackend::updateStreamShortcut);
+    connect(settings_qml, &QmlSettings::cropShortcut3Changed, this, &QmlBackend::updateStreamShortcut);
+    connect(settings_qml, &QmlSettings::cropShortcut4Changed, this, &QmlBackend::updateStreamShortcut);
     connect(settings, &Settings::RegisteredHostsUpdated, this, &QmlBackend::hostsChanged);
     connect(settings, &Settings::HiddenHostsUpdated, this, &QmlBackend::hiddenHostsChanged);
     connect(settings, &Settings::ManualHostsUpdated, this, &QmlBackend::hostsChanged);
@@ -2171,11 +2176,27 @@ uint32_t QmlBackend::getStreamShortcut() const
     return shortcut;
 }
 
+uint32_t QmlBackend::getCropShortcut() const
+{
+    if(!settings->GetCropShortcutEnabled())
+        return 0;
+    uint32_t shortcut = 0;
+    const QList<uint> combo = settings->GetCropShortcutCombo();
+    for(uint button : combo)
+    {
+        if(button > 0 && button <= CHIAKI_CONTROLLER_BUTTONS_COUNT)
+            shortcut |= 1u << (button - 1);
+    }
+    return shortcut;
+}
+
 void QmlBackend::updateStreamShortcut()
 {
     uint32_t shortcut = getStreamShortcut();
+    uint32_t crop_shortcut = getCropShortcut();
     for (const auto &controller : std::as_const(controllers)) {
        controller->setEscapeShortcut(shortcut);
+       controller->setCropShortcut(crop_shortcut);
     }
 }
 
@@ -2200,13 +2221,17 @@ void QmlBackend::updateControllers()
         changed = true;
     }
     uint32_t stream_shortcut = getStreamShortcut();
+    uint32_t crop_shortcut = getCropShortcut();
     for (auto id : ControllerManager::GetInstance()->GetAvailableControllers()) {
         if (controllers.contains(id))
             continue;
         auto controller = ControllerManager::GetInstance()->OpenController(id);
         if (!controller)
             continue;
-        controllers[id] = new QmlController(controller, stream_shortcut ,window, this);
+        auto qml_controller = new QmlController(controller, stream_shortcut, crop_shortcut, window, this);
+        connect(qml_controller, &QmlController::cropShortcutTriggered,
+                window, &QmlMainWindow::handleControllerCropShortcut);
+        controllers[id] = qml_controller;
         QString vidpid = controller->GetVIDPIDString();
         QString guid = controller->GetGUIDString();
         QStringList existing_vidpid;

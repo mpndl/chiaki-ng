@@ -1407,6 +1407,136 @@ void Settings::SetStreamMenuShortcut4(uint button) {
 	settings.setValue("settings/stream_menu_shortcut4", button);
 }
 
+static QList<uint> defaultCropShortcutCombo()
+{
+	return { 9, 10, 8, 0 }; // L1 + R1 + D-Pad Down
+}
+
+static int cropShortcutButtonFromName(const QString &name)
+{
+	const QString key = name.trimmed().toLower();
+	if(key.isEmpty() || key == QStringLiteral("not used") || key == QStringLiteral("none"))
+		return 0;
+	if(key == QStringLiteral("cross")) return 1;
+	if(key == QStringLiteral("moon")) return 2;
+	if(key == QStringLiteral("box")) return 3;
+	if(key == QStringLiteral("pyramid")) return 4;
+	if(key == QStringLiteral("dpad left") || key == QStringLiteral("d-pad left")) return 5;
+	if(key == QStringLiteral("dpad right") || key == QStringLiteral("d-pad right")) return 6;
+	if(key == QStringLiteral("dpad up") || key == QStringLiteral("d-pad up")) return 7;
+	if(key == QStringLiteral("dpad down") || key == QStringLiteral("d-pad down")) return 8;
+	if(key == QStringLiteral("l1")) return 9;
+	if(key == QStringLiteral("r1")) return 10;
+	if(key == QStringLiteral("l3")) return 11;
+	if(key == QStringLiteral("r3")) return 12;
+	if(key == QStringLiteral("options")) return 13;
+	if(key == QStringLiteral("share")) return 14;
+	if(key == QStringLiteral("touchpad")) return 15;
+	if(key == QStringLiteral("ps")) return 16;
+	return -1;
+}
+
+static QList<uint> parseCropShortcutCombo(const QString &raw)
+{
+	const QString trimmed = raw.trimmed();
+	if(trimmed.isEmpty())
+		return defaultCropShortcutCombo();
+	QStringList parts = trimmed.contains(QLatin1Char('+'))
+		? trimmed.split(QLatin1Char('+'), Qt::SkipEmptyParts)
+		: trimmed.split(QLatin1Char(','), Qt::KeepEmptyParts);
+	if(parts.size() > 4)
+		return defaultCropShortcutCombo();
+	QList<uint> combo;
+	combo.reserve(4);
+	for(const QString &part : parts)
+	{
+		const QString token = part.trimmed();
+		bool ok = false;
+		const int numeric = token.toInt(&ok);
+		int button = -1;
+		if(ok)
+		{
+			if(numeric >= 0 && numeric <= 16)
+				button = numeric;
+		}
+		else
+			button = cropShortcutButtonFromName(token);
+		if(button < 0)
+			return defaultCropShortcutCombo();
+		combo.append(static_cast<uint>(button));
+	}
+	while(combo.size() < 4)
+		combo.append(0);
+	return combo;
+}
+
+QList<uint> Settings::GetCropShortcutCombo() const
+{
+	return parseCropShortcutCombo(settings.value("settings/crop_shortcut_combo", QStringLiteral("9,10,8,0")).toString());
+}
+
+void Settings::SetCropShortcutCombo(const QList<uint> &combo)
+{
+	QList<uint> normalized = combo.size() == 4 ? combo : defaultCropShortcutCombo();
+	for(uint &button : normalized)
+	{
+		if(button > 16)
+			button = 0;
+	}
+	settings.setValue("settings/crop_shortcut_combo",
+			QStringLiteral("%1,%2,%3,%4")
+				.arg(normalized.at(0))
+				.arg(normalized.at(1))
+				.arg(normalized.at(2))
+				.arg(normalized.at(3)));
+}
+
+bool Settings::GetCropShortcutEnabled() const
+{
+	return settings.value("settings/crop_shortcut_enabled", true).toBool();
+}
+
+void Settings::SetCropShortcutEnabled(bool enabled)
+{
+	settings.setValue("settings/crop_shortcut_enabled", enabled);
+}
+
+uint Settings::GetCropShortcut1() const {
+	return GetCropShortcutCombo().value(0, 0);
+}
+void Settings::SetCropShortcut1(uint button) {
+	QList<uint> combo = GetCropShortcutCombo();
+	combo[0] = button;
+	SetCropShortcutCombo(combo);
+}
+
+uint Settings::GetCropShortcut2() const {
+	return GetCropShortcutCombo().value(1, 0);
+}
+void Settings::SetCropShortcut2(uint button) {
+	QList<uint> combo = GetCropShortcutCombo();
+	combo[1] = button;
+	SetCropShortcutCombo(combo);
+}
+
+uint Settings::GetCropShortcut3() const {
+	return GetCropShortcutCombo().value(2, 0);
+}
+void Settings::SetCropShortcut3(uint button) {
+	QList<uint> combo = GetCropShortcutCombo();
+	combo[2] = button;
+	SetCropShortcutCombo(combo);
+}
+
+uint Settings::GetCropShortcut4() const {
+	return GetCropShortcutCombo().value(3, 0);
+}
+void Settings::SetCropShortcut4(uint button) {
+	QList<uint> combo = GetCropShortcutCombo();
+	combo[3] = button;
+	SetCropShortcutCombo(combo);
+}
+
 QString Settings::GetPsnAccountId() const
 {
 	return settings.value("settings/psn_account_id").toString();

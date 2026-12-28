@@ -533,6 +533,24 @@ class Settings : public QObject
 		uint GetStreamMenuShortcut4() const;
 		void SetStreamMenuShortcut4(uint button);
 
+		bool GetCropShortcutEnabled() const;
+		void SetCropShortcutEnabled(bool enabled);
+
+		QList<uint> GetCropShortcutCombo() const;
+		void SetCropShortcutCombo(const QList<uint> &combo);
+
+		uint GetCropShortcut1() const;
+		void SetCropShortcut1(uint button);
+
+		uint GetCropShortcut2() const;
+		void SetCropShortcut2(uint button);
+
+		uint GetCropShortcut3() const;
+		void SetCropShortcut3(uint button);
+
+		uint GetCropShortcut4() const;
+		void SetCropShortcut4(uint button);
+
 		void DeleteProfile(QString profile);
 
 		QString GetPsnAccountId() const;

@@ -292,6 +292,7 @@ private:
     void updateMicVolume();
     void resumeFromSleep();
     uint32_t getStreamShortcut() const;
+    uint32_t getCropShortcut() const;
     void updateStreamShortcut();
     QString getExecutable();
     void teardownSession();

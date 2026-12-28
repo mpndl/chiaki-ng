@@ -164,8 +164,10 @@ public:
     Q_INVOKABLE bool deleteSplitCropPreset(int index);
     Q_INVOKABLE int restoreStarterSplitCropPresets();
     Q_INVOKABLE void cycleSplitCropPreset();
+    Q_INVOKABLE void toggleSplitCrop();
     bool splitPeekActive() const;
     void setSplitPeekActive(bool active);
+    void handleControllerCropShortcut();
 
     double queueDepthAverage() const;
     double pendingFrameAge() const;
@@ -345,6 +347,7 @@ private:
     void updateMouseToStickMotion(const QPointF &delta);
     void flushMouseToStickMotion();
     void decayMouseToStick();
+    void updateTrayActions();
     void resumeSessionInternal(bool show_resume_toast);
     void showWindowAndRaise();
     void restoreMainWindowGeometry();
@@ -473,9 +476,12 @@ private:
     bool force_quit = false;
     bool shutdown_requested = false;
     bool danger_zone_dialog_open = false;
+    uint64_t last_controller_crop_toggle_us = 0;
     QSystemTrayIcon *tray_icon = nullptr;
     QMenu *tray_menu = nullptr;
     QAction *tray_resume_action = nullptr;
+    QAction *tray_toggle_crop_action = nullptr;
+    QAction *tray_cycle_crop_action = nullptr;
     QAction *tray_terminate_action = nullptr;
     QLocalServer *instance_server = nullptr;
     QSocketNotifier *shutdown_signal_notifier = nullptr;

@@ -2846,15 +2846,37 @@ void QmlMainWindow::ensureTrayIcon()
     tray_resume_action = tray_menu->addAction(tr("Resume Stream"));
     connect(tray_resume_action, &QAction::triggered, this, &QmlMainWindow::resumeSession);
     tray_menu->addSeparator();
+    tray_toggle_crop_action = tray_menu->addAction(tr("Toggle Split-Screen Crop"));
+    connect(tray_toggle_crop_action, &QAction::triggered, this, [this]() {
+        if (hasLiveActiveSession())
+            toggleSplitCrop();
+    });
+    tray_cycle_crop_action = tray_menu->addAction(tr("Cycle Crop Preset"));
+    connect(tray_cycle_crop_action, &QAction::triggered, this, [this]() {
+        if (hasLiveActiveSession())
+            cycleSplitCropPreset();
+    });
+    tray_menu->addSeparator();
     QMenu *danger_menu = tray_menu->addMenu(tr("Danger Zone"));
     tray_terminate_action = danger_menu->addAction(tr("Terminate Session..."));
     connect(tray_terminate_action, &QAction::triggered, this, &QmlMainWindow::openDangerZoneDialog);
+    connect(tray_menu, &QMenu::aboutToShow, this, &QmlMainWindow::updateTrayActions);
     tray_icon->setContextMenu(tray_menu);
     connect(tray_icon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
         if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick)
             resumeSession();
     });
+    updateTrayActions();
     tray_icon->hide();
+}
+
+void QmlMainWindow::updateTrayActions()
+{
+    const bool active = hasLiveActiveSession() && !sessionEndedWhileParked();
+    if (tray_toggle_crop_action)
+        tray_toggle_crop_action->setEnabled(active);
+    if (tray_cycle_crop_action)
+        tray_cycle_crop_action->setEnabled(active);
 }
 
 void QmlMainWindow::destroyTrayIcon()
@@ -2869,6 +2891,8 @@ void QmlMainWindow::destroyTrayIcon()
         tray_menu = nullptr;
     }
     tray_resume_action = nullptr;
+    tray_toggle_crop_action = nullptr;
+    tray_cycle_crop_action = nullptr;
     tray_terminate_action = nullptr;
 }
 
@@ -2922,6 +2946,12 @@ void QmlMainWindow::handleInstanceConnection()
                 qCInfo(chiakiGui) << "Single-instance wakeup requested";
                 resumeSession();
                 socket->disconnectFromServer();
+            } else if (data.contains("toggle-crop")) {
+                socket->setProperty("chiakiHandled", true);
+                qCInfo(chiakiGui) << "Single-instance crop toggle requested";
+                if (hasLiveActiveSession() && has_video)
+                    toggleSplitCrop();
+                socket->disconnectFromServer();
             }
         };
         connect(socket, &QLocalSocket::readyRead, this, handleData);
@@ -2947,6 +2977,7 @@ void QmlMainWindow::updateParkedWindowTitle(bool ended)
         if (tray_icon)
             tray_icon->setToolTip(tr("chiaki-ng"));
     }
+    updateTrayActions();
 }
 
 bool QmlMainWindow::hasLiveActiveSession() const
@@ -4084,6 +4115,30 @@ void QmlMainWindow::cycleSplitCropPreset()
         const QString preset_name = presets.at(next).name;
         showToast(tr("Split preset: %1").arg(preset_name));
     }
+}
+
+void QmlMainWindow::toggleSplitCrop()
+{
+    if (!has_video)
+        return;
+    if (splitPickerOpen())
+        setSplitPickerOpen(false);
+    const bool enabled = !splitCropEnabled();
+    setSplitCropEnabled(enabled);
+    showToast(enabled ? tr("Split-screen crop: ON") : tr("Split-screen crop: OFF"));
+}
+
+void QmlMainWindow::handleControllerCropShortcut()
+{
+    if (!has_video || !hasLiveActiveSession() || sessionParked() || danger_zone_dialog_open ||
+        grab_input > 0 || splitPickerOpen() || sessionEndedWhileParked() ||
+        overlay_interaction_active.loadAcquire() != 0)
+        return;
+    const uint64_t now_us = chiaki_time_now_monotonic_us();
+    if (last_controller_crop_toggle_us != 0 && now_us - last_controller_crop_toggle_us < 250000)
+        return;
+    last_controller_crop_toggle_us = now_us;
+    toggleSplitCrop();
 }
 
 QmlMainWindow::VideoPreset QmlMainWindow::videoPreset() const
@@ -6489,6 +6544,7 @@ renderer_backend_ready:
         releaseMouseToStickCapture("session_changed");
         session = s;
         stream_session_active.storeRelease(s ? 1 : 0);
+        updateTrayActions();
         if (video_fps != 0.0 || video_fps_frame_count != 0 || video_fps_window_start_us != 0) {
             video_fps = 0.0;
             video_fps_window_start_us = 0;
@@ -9396,11 +9452,7 @@ bool QmlMainWindow::handleShortcut(QKeyEvent *event)
             }
             return true;
         }
-        if (has_video) {
-            if (splitPickerOpen())
-                setSplitPickerOpen(false);
-            setSplitCropEnabled(!splitCropEnabled());
-        }
+        toggleSplitCrop();
         return true;
     case Qt::Key_G:
         if (shift)

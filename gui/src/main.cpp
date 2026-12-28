@@ -208,17 +208,21 @@ int real_main(int argc, char *argv[])
 	QCommandLineOption opengl_option("opengl", "Switch the renderer to OpenGL from now on, for systems where Vulkan shows a blank window or crashes (switch back under Settings > Video > Renderer Backend).");
 	parser.addOption(opengl_option);
 
+	QCommandLineOption toggle_crop_option("toggle-crop", "Toggle split-screen crop on the running chiaki-ng instance.");
+	parser.addOption(toggle_crop_option);
+
 	parser.process(app);
 	QStringList args = parser.positionalArguments();
 
 	if(args.isEmpty())
 	{
+		const bool toggle_crop_requested = parser.isSet(toggle_crop_option);
 		const QString socket_path = QmlMainWindow::instanceSocketPath();
 		QLocalSocket socket;
 		socket.connectToServer(socket_path);
-		if(socket.waitForConnected(500))
+		if(socket.waitForConnected(toggle_crop_requested ? 1000 : 500))
 		{
-			socket.write("resume\n");
+			socket.write(toggle_crop_requested ? "toggle-crop\n" : "resume\n");
 			socket.flush();
 			socket.waitForBytesWritten(500);
 			socket.disconnectFromServer();
@@ -232,6 +236,11 @@ int real_main(int argc, char *argv[])
 				qCInfo(chiakiGui) << "Removing stale single-instance socket" << socket_path;
 				QLocalServer::removeServer(socket_path);
 			}
+		}
+		if(toggle_crop_requested)
+		{
+			fprintf(stderr, "No running chiaki-ng instance found\n");
+			return 1;
 		}
 	}
 

@@ -1141,6 +1141,49 @@ void QmlSettings::setStreamMenuShortcut4(uint button) {
     emit streamMenuShortcut4Changed();
 }
 
+bool QmlSettings::cropShortcutEnabled() const
+{
+    return settings->GetCropShortcutEnabled();
+}
+
+void QmlSettings::setCropShortcutEnabled(bool enabled)
+{
+    settings->SetCropShortcutEnabled(enabled);
+    emit cropShortcutEnabledChanged();
+}
+
+uint QmlSettings::cropShortcut1() const {
+	return settings->GetCropShortcut1();
+}
+void QmlSettings::setCropShortcut1(uint button) {
+	settings->SetCropShortcut1(button);
+    emit cropShortcut1Changed();
+}
+
+uint QmlSettings::cropShortcut2() const {
+	return settings->GetCropShortcut2();
+}
+void QmlSettings::setCropShortcut2(uint button) {
+	settings->SetCropShortcut2(button);
+    emit cropShortcut2Changed();
+}
+
+uint QmlSettings::cropShortcut3() const {
+	return settings->GetCropShortcut3();
+}
+void QmlSettings::setCropShortcut3(uint button) {
+	settings->SetCropShortcut3(button);
+    emit cropShortcut3Changed();
+}
+
+uint QmlSettings::cropShortcut4() const {
+	return settings->GetCropShortcut4();
+}
+void QmlSettings::setCropShortcut4(uint button) {
+	settings->SetCropShortcut4(button);
+    emit cropShortcut4Changed();
+}
+
 QString QmlSettings::currentProfile() const
 {
     return settings->GetCurrentProfile();
@@ -2057,6 +2100,23 @@ QString QmlSettings::stringForStreamMenuShortcut() const
     return shortcut_string;
 }
 
+QString QmlSettings::stringForCropShortcut() const
+{
+    QString shortcut_string = "";
+    bool plus_next = false;
+    const QList<uint> combo = settings->GetCropShortcutCombo();
+    for(uint shortcut : combo)
+    {
+        if(!shortcut)
+            continue;
+        if(plus_next)
+            shortcut_string.append("+");
+        plus_next = true;
+        shortcut_string.append(Settings::GetChiakiControllerButtonName(1 << (shortcut - 1)));
+    }
+    return shortcut_string;
+}
+
 bool QmlSettings::applyQualityPreset(const QString &preset)
 {
     const QString key = preset.trimmed().toLower();
@@ -2259,6 +2319,11 @@ void QmlSettings::refreshAllKeys()
     emit streamMenuShortcut2Changed();
     emit streamMenuShortcut3Changed();
     emit streamMenuShortcut4Changed();
+    emit cropShortcutEnabledChanged();
+    emit cropShortcut1Changed();
+    emit cropShortcut2Changed();
+    emit cropShortcut3Changed();
+    emit cropShortcut4Changed();
     emit controllerMappingChanged();
     emit packetLossReportedMaxChanged();
     emit currentProfileChanged();
