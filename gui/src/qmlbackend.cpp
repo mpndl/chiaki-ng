@@ -650,6 +650,9 @@ bool QmlBackend::isReconnectableQuitReason(ChiakiQuitReason reason) const
 {
     switch (reason) {
     case CHIAKI_QUIT_REASON_STOPPED:
+    // PS5 power-off, console-login takeover and other remote disconnects use this
+    // reason; they are not transient local network failures and must not reconnect.
+    case CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_DISCONNECTED:
     case CHIAKI_QUIT_REASON_STREAM_CONNECTION_REMOTE_SHUTDOWN:
     case CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_IN_USE:
     case CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_CRASH:
@@ -1405,6 +1408,10 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             logged_hw_transfer_failures.clear();
         }
 
+        // Restore the user's audio/spectator state while the session object is still
+        // alive; teardown disconnects it and schedules its deletion.
+        if (window && window->sessionParked())
+            window->restoreParkedSessionState(false);
         sleep_inhibit->release();
         teardownSession();
         if (window && was_parked)

@@ -3117,6 +3117,7 @@ void QmlMainWindow::showWindowAndRaise()
         showMaximized();
     else
         showNormal();
+    show();
     if (windowStates() & Qt::WindowMinimized)
         setWindowStates(windowStates() & ~Qt::WindowMinimized);
     raise();
@@ -3152,6 +3153,9 @@ void QmlMainWindow::resumeSessionInternal(bool show_resume_toast)
                 setEndedWhileParkedMessage(tr("Session ended while parked (PS5 powered off or disconnected)"));
             }
 
+            // The window was hidden or minimized while parked; on Wayland the surface
+            // may have been recreated, so never reuse the old swapchain.
+            swapchain_recreate_pending.storeRelease(1);
             if (show_resume_toast) {
                 showWindowAndRaise();
                 if (was_parked || pending_ended_while_parked_notice)
@@ -3192,6 +3196,9 @@ void QmlMainWindow::resumeSessionInternal(bool show_resume_toast)
     if (tray_icon)
         tray_icon->hide();
     updateParkedWindowTitle(false);
+    // The window was hidden or minimized while parked; the compositor may recreate
+    // the Wayland surface on show, so force a fresh libplacebo swapchain frame.
+    swapchain_recreate_pending.storeRelease(1);
     showWindowAndRaise();
 
     if (buffered_pace_thread)
@@ -3266,9 +3273,6 @@ void QmlMainWindow::handleParkedSessionEnded(bool userInitiated)
     const bool was_ended = session_ended_while_parked;
     const bool window_hidden_or_minimized = isParkedWindowHiddenOrMinimized();
 
-    if (was_parked)
-        restoreParkedSessionState(false);
-
     session_parked.storeRelease(0);
     parked_window_minimized = false;
     parked_tray_available = false;
@@ -3333,6 +3337,7 @@ void QmlMainWindow::maybeAutoResumeParkedWindow()
 
     if (ended && pending_ended_while_parked_notice) {
         showEndedWhileParkedNotice();
+        swapchain_recreate_pending.storeRelease(1);
         restoreMainWindowGeometry();
         armQuickNeedSync("parked_session_ended_restore");
         quick_need_render.storeRelaxed(1);
@@ -7472,6 +7477,12 @@ void QmlMainWindow::destroySwapchain()
 void QmlMainWindow::resizeSwapchain()
 {
     Q_ASSERT(QThread::currentThread() == render_thread);
+
+    // A pending recreation must destroy the old swapchain before touching it: after a
+    // Wayland hide()/show() the window may have a new native surface, so the old
+    // VkSurfaceKHR and swapchain cannot be resized or reused.
+    if (swapchain_recreate_pending.fetchAndStoreRelaxed(0) != 0)
+        destroySwapchain();
 
     if (!placebo_swapchain)
         createSwapchain();
