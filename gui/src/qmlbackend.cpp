@@ -313,6 +313,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
 
     setConnectState(PsnConnectState::NotStarted);
     connect(settings_qml, &QmlSettings::audioVolumeChanged, this, &QmlBackend::updateAudioVolume);
+    connect(settings_qml, &QmlSettings::micVolumeChanged, this, &QmlBackend::updateMicVolume);
     connect(settings_qml, &QmlSettings::placeboChanged, window, &QmlMainWindow::updatePlacebo);
         connect(settings_qml,
             &QmlSettings::vSyncEnabledChanged,
@@ -602,6 +603,12 @@ void QmlBackend::updateAudioVolume()
 {
     if(session)
         session->SetAudioVolume(settings->GetAudioVolume());
+}
+
+void QmlBackend::updateMicVolume()
+{
+    if(session)
+        session->SetMicVolume(settings->GetMicVolume());
 }
 
 void QmlBackend::resetAutoReconnectState()
@@ -1312,6 +1319,7 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         return;
     }
     session_from_auto_reconnect = from_auto_reconnect;
+    session->SetMicVolume(settings->GetMicVolume());
 
     connect(session, &StreamSession::FfmpegFrameAvailable, frame_thread->parent(), [this, use_opengl_renderer]() {
         ChiakiFfmpegDecoder *decoder = session->GetFfmpegDecoder();

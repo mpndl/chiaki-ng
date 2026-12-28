@@ -436,6 +436,8 @@ class Settings : public QObject
 
 		int GetAudioVolume() const;
 		void SetAudioVolume(int volume);
+		int GetMicVolume() const;
+		void SetMicVolume(int volume);
 
 		unsigned int GetAudioBufferSizeDefault() const;
 

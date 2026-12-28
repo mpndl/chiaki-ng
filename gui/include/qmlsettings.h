@@ -62,6 +62,7 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool busyWifiPresetActive READ busyWifiPresetActive NOTIFY qualityPresetStateChanged)
     Q_PROPERTY(int audioBufferSize READ audioBufferSize WRITE setAudioBufferSize NOTIFY audioBufferSizeChanged)
     Q_PROPERTY(int audioVolume READ audioVolume WRITE setAudioVolume NOTIFY audioVolumeChanged)
+    Q_PROPERTY(int micVolume READ micVolume WRITE setMicVolume NOTIFY micVolumeChanged)
     Q_PROPERTY(QString audioInDevice READ audioInDevice WRITE setAudioInDevice NOTIFY audioInDeviceChanged)
     Q_PROPERTY(QString audioOutDevice READ audioOutDevice WRITE setAudioOutDevice NOTIFY audioOutDeviceChanged)
     Q_PROPERTY(QString decoder READ decoder WRITE setDecoder NOTIFY decoderChanged)
@@ -341,6 +342,8 @@ public:
 
     int audioVolume() const;
     void setAudioVolume(int volume);
+    int micVolume() const;
+    void setMicVolume(int volume);
 
     QString audioInDevice() const;
     void setAudioInDevice(const QString &device);
@@ -729,6 +732,7 @@ signals:
     void displayTargetTrcChanged();
     void audioBufferSizeChanged();
     void audioVolumeChanged();
+    void micVolumeChanged();
     void audioOutDeviceChanged();
     void audioInDeviceChanged();
     void wifiDroppedNotifChanged();

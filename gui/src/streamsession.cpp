@@ -955,6 +955,11 @@ void StreamSession::SetSpectatorMode(bool enabled)
 		SendFeedbackState();
 }
 
+void StreamSession::SetMicVolume(int volume)
+{
+	mic_volume.storeRelease(std::clamp(volume, 0, SDL_MIX_MAXVOLUME));
+}
+
 void StreamSession::SetMouseStickRight(int16_t x, int16_t y)
 {
 	if (mouse_stick_state.right_x == x && mouse_stick_state.right_y == y)
@@ -1723,10 +1728,29 @@ void StreamSession::QueueMicData(const uint8_t *micdata, size_t micdata_size)
 			}
 		}
 
+		const int volume = mic_volume.loadAcquire();
+		auto copy_mic_bytes = [volume](char *dst, const uint8_t *src, size_t size) {
+			if(volume >= SDL_MIX_MAXVOLUME)
+			{
+				memcpy(dst, src, size);
+				return;
+			}
+			const size_t samples = size / sizeof(int16_t);
+			for(size_t i = 0; i < samples; i++)
+			{
+				int16_t sample = 0;
+				memcpy(&sample, src + i * sizeof(int16_t), sizeof(int16_t));
+				const int32_t scaled = (static_cast<int32_t>(sample) * volume) / SDL_MIX_MAXVOLUME;
+				const int16_t out = static_cast<int16_t>(std::clamp<int32_t>(scaled, -32768, 32767));
+				memcpy(dst + i * sizeof(int16_t), &out, sizeof(int16_t));
+			}
+			if(size % sizeof(int16_t))
+				dst[size - 1] = 0;
+		};
 		size_t first_copy = qMin(micdata_size, capacity - mic_ring_write_pos);
-		memcpy(mic_ring_buf.data() + mic_ring_write_pos, micdata, first_copy);
+		copy_mic_bytes(mic_ring_buf.data() + mic_ring_write_pos, micdata, first_copy);
 		if(micdata_size > first_copy)
-			memcpy(mic_ring_buf.data(), micdata + first_copy, micdata_size - first_copy);
+			copy_mic_bytes(mic_ring_buf.data(), micdata + first_copy, micdata_size - first_copy);
 		mic_ring_write_pos = (mic_ring_write_pos + micdata_size) % capacity;
 		mic_ring_fill += micdata_size;
 

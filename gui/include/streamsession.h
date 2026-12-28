@@ -252,6 +252,7 @@ class StreamSession : public QObject
 		bool start_mic_unmuted;
 		bool session_started;
 		QAtomicInteger<int> game_audio_muted{0};
+		QAtomicInteger<int> mic_volume{128};
 		bool spectator_mode = false;
 
 		ChiakiFfmpegDecoder *ffmpeg_decoder;
@@ -380,6 +381,7 @@ class StreamSession : public QObject
 		bool GetSpectatorMode() const { return spectator_mode; }
 		void SetSpectatorMode(bool enabled);
 		void SetAudioVolume(int volume) { audio_volume = volume; }
+		void SetMicVolume(int volume);
 		bool GetCantDisplay() const	{ return cant_display.loadAcquire() != 0; }
 		void ClearCantDisplay();
 		ChiakiErrorCode ConnectPsnConnection(QString duid, bool ps5);

@@ -1074,6 +1074,16 @@ void Settings::SetAudioVolume(int volume)
 	settings.setValue("settings/audio_volume", volume);
 }
 
+int Settings::GetMicVolume() const
+{
+	return std::clamp(settings.value("settings/mic_volume", SDL_MIX_MAXVOLUME).toInt(), 0, SDL_MIX_MAXVOLUME);
+}
+
+void Settings::SetMicVolume(int volume)
+{
+	settings.setValue("settings/mic_volume", std::clamp(volume, 0, SDL_MIX_MAXVOLUME));
+}
+
 unsigned int Settings::GetAudioBufferSize() const
 {
 	unsigned int v = GetAudioBufferSizeRaw();

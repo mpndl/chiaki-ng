@@ -690,6 +690,17 @@ void QmlSettings::setAudioVolume(int volume)
     emit audioVolumeChanged();
 }
 
+int QmlSettings::micVolume() const
+{
+    return settings->GetMicVolume();
+}
+
+void QmlSettings::setMicVolume(int volume)
+{
+    settings->SetMicVolume(volume);
+    emit micVolumeChanged();
+}
+
 QString QmlSettings::audioInDevice() const
 {
     return settings->GetAudioInDevice();
@@ -2206,6 +2217,7 @@ void QmlSettings::refreshAllKeys()
     emit qualityPresetStateChanged();
     emit audioBufferSizeChanged();
     emit audioVolumeChanged();
+    emit micVolumeChanged();
     emit audioOutDeviceChanged();
     emit audioInDeviceChanged();
     emit wifiDroppedNotifChanged();
