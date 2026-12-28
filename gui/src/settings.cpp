@@ -11,6 +11,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <algorithm>
+#include <cmath>
 
 #include <chiaki/config.h>
 
@@ -280,6 +281,7 @@ static QJsonArray splitCropPresetsToJsonArray(const QList<SplitCropPreset> &pres
 		obj.insert(QStringLiteral("w"), preset.rect.width());
 		obj.insert(QStringLiteral("h"), preset.rect.height());
 		obj.insert(QStringLiteral("fill"), preset.fill);
+		obj.insert(QStringLiteral("verticalStretch"), preset.vertical_stretch);
 		array.append(obj);
 	}
 	return array;
@@ -297,6 +299,14 @@ static QRectF clampSplitCropRect(const QRectF &rect)
 	const qreal w = qBound<qreal>(min_size, normalized.width(), 1.0 - x);
 	const qreal h = qBound<qreal>(min_size, normalized.height(), 1.0 - y);
 	return QRectF(x, y, w, h);
+}
+
+static double clampSplitVerticalStretch(double stretch)
+{
+	if(!qIsFinite(stretch))
+		return 1.0;
+	const double clamped = qBound(1.0, stretch, 2.0);
+	return std::round(clamped * 20.0) / 20.0;
 }
 
 static QList<SplitCropPreset> splitCropPresetsFromJson(const QString &json)
@@ -321,6 +331,7 @@ static QList<SplitCropPreset> splitCropPresetsFromJson(const QString &json)
 			obj.value(QStringLiteral("h")).toDouble(0.50));
 		preset.rect = clampSplitCropRect(rect);
 		preset.fill = obj.value(QStringLiteral("fill")).toBool(false);
+		preset.vertical_stretch = clampSplitVerticalStretch(obj.value(QStringLiteral("verticalStretch")).toDouble(1.0));
 		presets.append(preset);
 	}
 	return presets;
@@ -334,10 +345,10 @@ static QString splitCropPresetsToJson(const QList<SplitCropPreset> &presets)
 static QList<SplitCropPreset> defaultSplitCropPresets()
 {
 	return {
-		{ QStringLiteral("MWIII (Bottom 16:9)"), QRectF(0.25, 0.50, 0.50, 0.50), false },
-		{ QStringLiteral("MWIII (Top 16:9)"), QRectF(0.25, 0.00, 0.50, 0.50), false },
-		{ QStringLiteral("Fortnite (Bottom Half - Fill)"), QRectF(0.00, 0.50, 1.00, 0.50), true },
-		{ QStringLiteral("Rocket League (Bottom-Right)"), QRectF(0.50, 0.50, 0.50, 0.50), false },
+		{ QStringLiteral("MWIII (Bottom 16:9)"), QRectF(0.25, 0.50, 0.50, 0.50), false, 1.0 },
+		{ QStringLiteral("MWIII (Top 16:9)"), QRectF(0.25, 0.00, 0.50, 0.50), false, 1.0 },
+		{ QStringLiteral("Fortnite (Bottom Half - Fill)"), QRectF(0.00, 0.50, 1.00, 0.50), true, 1.0 },
+		{ QStringLiteral("Rocket League (Bottom-Right)"), QRectF(0.50, 0.50, 0.50, 0.50), false, 1.0 },
 	};
 }
 
@@ -372,7 +383,9 @@ static void InitializeSplitCropPresets(QSettings *settings)
 		}
 		const bool fill = has_legacy_fill &&
 			settings->value(QStringLiteral("settings/split_crop_fill")).toBool();
-		presets.append({ QStringLiteral("Saved Region"), clampSplitCropRect(rect), fill });
+		const double stretch = clampSplitVerticalStretch(
+			settings->value(QStringLiteral("settings/split_vertical_stretch"), 1.0).toDouble());
+		presets.append({ QStringLiteral("Saved Region"), clampSplitCropRect(rect), fill, stretch });
 		// Keep the migrated legacy region and seed any starter presets that are missing.
 		for(const auto &starter : defaultSplitCropPresets())
 		{
@@ -897,6 +910,16 @@ void Settings::SetSplitCropRect(const QRectF &rect)
 				.arg(rect.y(), 0, 'f', 6)
 				.arg(rect.width(), 0, 'f', 6)
 				.arg(rect.height(), 0, 'f', 6));
+}
+
+double Settings::GetSplitVerticalStretch() const
+{
+	return clampSplitVerticalStretch(settings.value("settings/split_vertical_stretch", 1.0).toDouble());
+}
+
+void Settings::SetSplitVerticalStretch(double stretch)
+{
+	settings.setValue("settings/split_vertical_stretch", clampSplitVerticalStretch(stretch));
 }
 
 QList<SplitCropPreset> Settings::GetSplitCropPresets() const

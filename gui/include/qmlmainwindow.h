@@ -78,6 +78,7 @@ class QmlMainWindow : public QWindow
     Q_PROPERTY(bool splitCropEnabled READ splitCropEnabled WRITE setSplitCropEnabled NOTIFY splitCropEnabledChanged)
     Q_PROPERTY(QRectF splitCropRect READ splitCropRect WRITE setSplitCropRect NOTIFY splitCropRectChanged)
     Q_PROPERTY(bool splitCropFill READ splitCropFill WRITE setSplitCropFill NOTIFY splitCropFillChanged)
+    Q_PROPERTY(double splitVerticalStretch READ splitVerticalStretch WRITE setSplitVerticalStretch NOTIFY splitVerticalStretchChanged)
     Q_PROPERTY(bool splitPickerOpen READ splitPickerOpen WRITE setSplitPickerOpen NOTIFY splitPickerOpenChanged)
     Q_PROPERTY(QVariantList splitCropPresets READ splitCropPresets NOTIFY splitCropPresetsChanged)
     Q_PROPERTY(bool splitPeekActive READ splitPeekActive NOTIFY splitPeekActiveChanged)
@@ -149,13 +150,16 @@ public:
     void setSplitCropRect(const QRectF &rect);
     bool splitCropFill() const;
     void setSplitCropFill(bool fill);
+    double splitVerticalStretch() const;
+    void setSplitVerticalStretch(double stretch);
+    Q_INVOKABLE double splitVerticalStretchHeightPercent(qreal x, qreal y, qreal width, qreal height, bool fill, double stretch) const;
     bool splitPickerOpen() const;
     void setSplitPickerOpen(bool open);
-    Q_INVOKABLE void applySplitCropRegion(qreal x, qreal y, qreal width, qreal height, bool fill);
+    Q_INVOKABLE void applySplitCropRegion(qreal x, qreal y, qreal width, qreal height, bool fill, double stretch);
     QVariantList splitCropPresets() const;
     Q_INVOKABLE bool applySplitCropPreset(int index);
-    Q_INVOKABLE int saveSplitCropPreset(const QString &name, qreal x, qreal y, qreal width, qreal height, bool fill);
-    Q_INVOKABLE bool updateSplitCropPreset(int index, qreal x, qreal y, qreal width, qreal height, bool fill);
+    Q_INVOKABLE int saveSplitCropPreset(const QString &name, qreal x, qreal y, qreal width, qreal height, bool fill, double stretch);
+    Q_INVOKABLE bool updateSplitCropPreset(int index, qreal x, qreal y, qreal width, qreal height, bool fill, double stretch);
     Q_INVOKABLE bool renameSplitCropPreset(int index, const QString &name);
     Q_INVOKABLE bool deleteSplitCropPreset(int index);
     Q_INVOKABLE int restoreStarterSplitCropPresets();
@@ -242,6 +246,7 @@ signals:
     void splitCropEnabledChanged();
     void splitCropRectChanged();
     void splitCropFillChanged();
+    void splitVerticalStretchChanged();
     void splitPickerOpenChanged();
     void splitCropPresetsChanged();
     void splitPeekActiveChanged();
@@ -344,6 +349,7 @@ private:
     void showWindowAndRaise();
     void restoreMainWindowGeometry();
     void restoreParkedSessionState(bool clear_input);
+    void nudgeSplitVerticalStretch(double delta);
     void setEndedWhileParkedMessage(const QString &message);
     void showEndedWhileParkedNotice();
     bool isParkedWindowHiddenOrMinimized() const;
@@ -421,7 +427,8 @@ private:
     mutable QMutex split_crop_mutex;
     bool split_crop_enabled = false;   // always starts false for clean menus
     QRectF split_crop_rect = QRectF(0.25, 0.50, 0.50, 0.50); // bottom 16:9 center
-    bool split_crop_fill = false;      // false = fit/keep aspect, true = fill/stretch
+    bool split_crop_fill = false;      // false = fit + vertical stretch, true = fill/stretch
+    double split_vertical_stretch = 1.0; // 1.00..2.00 vertical stretch relative to fit
     bool split_picker_open = false;    // picker shows full uncropped frame
     bool split_peek_active = false;    // hold-to-peek temporarily shows full uncropped frame
 

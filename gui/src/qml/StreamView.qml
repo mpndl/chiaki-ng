@@ -44,6 +44,7 @@ Item {
     property real pickerDragStartX: 0
     property real pickerDragStartY: 0
     property bool pickerFill: false
+    property real pickerVerticalStretch: 1.0
     property int splitPickerPresetIndex: -1
     property string splitPresetEditMode: ""
     readonly property var splitPickerPresets: [
@@ -150,13 +151,60 @@ Item {
         return pxW + "x" + pxH + " (" + aspect + ")";
     }
 
-    function findMatchingSplitPreset(x, y, width, height, fill) {
+    function splitPickerTargetMetrics(x, y, width, height, fill, stretch) {
+        const targetW = Math.max(1, view.width || 1920);
+        const targetH = Math.max(1, view.height || 1080);
+        const cropAspect = (Math.max(0.0001, width) * 1920.0) / (Math.max(0.0001, height) * 1080.0);
+        const targetAspect = targetW / targetH;
+        let fitW;
+        let fitH;
+        if (cropAspect > targetAspect) {
+            fitW = targetW;
+            fitH = targetW / cropAspect;
+        } else {
+            fitH = targetH;
+            fitW = targetH * cropAspect;
+        }
+        const stretchValue = Math.max(1.0, Math.min(2.0, stretch));
+        let outW;
+        let outH;
+        if (fill) {
+            outW = targetW;
+            outH = targetH;
+        } else {
+            outW = fitW;
+            outH = Math.min(targetH, fitH * stretchValue);
+        }
+        return {
+            w: Math.round(outW),
+            h: Math.round(outH),
+            targetW: Math.round(targetW),
+            targetH: Math.round(targetH),
+            percent: targetH > 0 ? (outH / targetH) * 100.0 : 100.0,
+            effective: fitH > 0 ? outH / fitH : 1.0
+        };
+    }
+
+    function splitPickerTargetReadout(x, y, width, height, fill, stretch) {
+        const m = splitPickerTargetMetrics(x, y, width, height, fill, stretch);
+        if (fill)
+            return qsTr("Target: %1×%2 (100% height, Fill)").arg(m.w).arg(m.h);
+        return qsTr("Target: %1×%2 (%3% height, %4×)")
+            .arg(m.w)
+            .arg(m.h)
+            .arg(Math.round(m.percent))
+            .arg(m.effective.toFixed(2));
+    }
+
+    function findMatchingSplitPreset(x, y, width, height, fill, stretch) {
         const presets = Chiaki.window.splitCropPresets;
         for (let i = 0; i < presets.length; ++i) {
             const p = presets[i];
+            const presetStretch = p.verticalStretch === undefined ? 1.0 : p.verticalStretch;
             if (p.fill === fill &&
                 Math.abs(p.x - x) < 0.0005 && Math.abs(p.y - y) < 0.0005 &&
-                Math.abs(p.w - width) < 0.0005 && Math.abs(p.h - height) < 0.0005)
+                Math.abs(p.w - width) < 0.0005 && Math.abs(p.h - height) < 0.0005 &&
+                Math.abs(presetStretch - stretch) < 0.001)
                 return i;
         }
         return -1;
@@ -170,6 +218,7 @@ Item {
         splitPickerPresetIndex = index;
         applyPickerPreset(p.x, p.y, p.w, p.h);
         pickerFill = p.fill;
+        pickerVerticalStretch = p.verticalStretch === undefined ? 1.0 : p.verticalStretch;
         splitPresetEditMode = "";
         splitPresetNameField.text = p.name;
         Chiaki.window.applySplitCropPreset(index);
@@ -185,7 +234,8 @@ Item {
         const index = Chiaki.window.saveSplitCropPreset(name,
                                                        pickerX, pickerY,
                                                        pickerWidth, pickerHeight,
-                                                       pickerFill);
+                                                       pickerFill,
+                                                       pickerVerticalStretch);
         if (index >= 0) {
             splitPickerPresetIndex = index;
             splitPresetNameField.text = name;
@@ -200,7 +250,8 @@ Item {
         Chiaki.window.updateSplitCropPreset(splitPickerPresetIndex,
                                             pickerX, pickerY,
                                             pickerWidth, pickerHeight,
-                                            pickerFill);
+                                            pickerFill,
+                                            pickerVerticalStretch);
     }
 
     function renameSelectedSplitPreset() {
@@ -288,7 +339,8 @@ Item {
         if (apply) {
             const r = normalizeSplitRect(pickerX, pickerY,
                                          pickerX + pickerWidth, pickerY + pickerHeight);
-            Chiaki.window.applySplitCropRegion(r.x, r.y, r.width, r.height, pickerFill);
+            Chiaki.window.applySplitCropRegion(r.x, r.y, r.width, r.height,
+                                               pickerFill, pickerVerticalStretch);
         }
         Chiaki.window.splitPickerOpen = false;
     }
@@ -307,11 +359,13 @@ Item {
             pickerWidth = nr.width;
             pickerHeight = nr.height;
             pickerFill = Chiaki.window.splitCropFill;
+            pickerVerticalStretch = Chiaki.window.splitVerticalStretch;
             pickerDragging = false;
             splitPresetEditMode = "";
             splitPickerPresetIndex = findMatchingSplitPreset(nr.x, nr.y,
                                                             nr.width, nr.height,
-                                                            pickerFill);
+                                                            pickerFill,
+                                                            pickerVerticalStretch);
             splitPresetNameField.text = splitPickerPresetIndex >= 0
                 ? Chiaki.window.splitCropPresets[splitPickerPresetIndex].name : "";
             if (menuController.open || menuController.closing)
@@ -883,6 +937,72 @@ Item {
                     leftMargin: 30
                 }
                 onEscapePressed: menuController.close()
+            }
+
+            Rectangle {
+                id: inlineSplitStretchPanel
+                visible: Chiaki.window.splitCropEnabled
+                enabled: visible
+                anchors {
+                    top: parent.top
+                    right: parent.right
+                    topMargin: 12
+                    rightMargin: 30
+                }
+                color: "#cc11151b"
+                radius: 8
+                border.color: "#44ffffff"
+                border.width: 1
+                width: inlineSplitStretchRow.implicitWidth + 20
+                height: inlineSplitStretchRow.implicitHeight + 14
+
+                RowLayout {
+                    id: inlineSplitStretchRow
+                    anchors.centerIn: parent
+                    spacing: 8
+
+                    Label {
+                        text: qsTr("Vertical Stretch")
+                        color: "white"
+                        font.pixelSize: 12
+                        font.bold: true
+                    }
+
+                    Slider {
+                        id: inlineSplitVerticalStretchSlider
+                        Layout.preferredWidth: 150
+                        implicitHeight: 24
+                        from: 1.0
+                        to: 2.0
+                        stepSize: 0.05
+                        snapMode: Slider.SnapAlways
+                        value: Chiaki.window.splitVerticalStretch
+                        focusPolicy: Qt.NoFocus
+                        onMoved: {
+                            if (Chiaki.window.splitCropFill)
+                                Chiaki.window.splitCropFill = false;
+                            Chiaki.window.splitVerticalStretch = Math.round(value * 20) / 20;
+                        }
+                        Keys.onEscapePressed: menuController.close()
+                    }
+
+                    Label {
+                        Layout.preferredWidth: 110
+                        color: Material.accent
+                        font.pixelSize: 12
+                        font.bold: true
+                        text: {
+                            const stretch = Chiaki.window.splitVerticalStretch;
+                            const rect = Chiaki.window.splitCropRect;
+                            const fill = Chiaki.window.splitCropFill;
+                            if (fill)
+                                return qsTr("%1× (Fill)").arg(stretch.toFixed(2));
+                            const pct = Chiaki.window.splitVerticalStretchHeightPercent(
+                                rect.x, rect.y, rect.width, rect.height, fill, stretch);
+                            return qsTr("%1× (%2% h)").arg(stretch.toFixed(2)).arg(Math.round(pct));
+                        }
+                    }
+                }
             }
 
             RowLayout {
@@ -1578,9 +1698,21 @@ Item {
                     }
 
                     Label {
-                        text: view.pickerFill ? qsTr("Fill (Stretch Screen)") : qsTr("Fit (Keep Shape)")
+                        text: view.pickerFill
+                            ? qsTr("Fill (Stretch Screen)")
+                            : qsTr("Fit + %1× Vertical Stretch").arg(view.pickerVerticalStretch.toFixed(2))
                         font.pixelSize: 14
                         opacity: 0.85
+                    }
+
+                    Label {
+                        id: splitPickerTargetReadout
+                        text: view.splitPickerTargetReadout(view.pickerX, view.pickerY,
+                                                            view.pickerWidth, view.pickerHeight,
+                                                            view.pickerFill, view.pickerVerticalStretch)
+                        font.pixelSize: 14
+                        font.bold: true
+                        color: "#b2ff59"
                     }
 
                     Item { Layout.fillWidth: true }
@@ -1692,6 +1824,21 @@ Item {
                     }
 
                     Button {
+                        text: qsTr("1.00× Fit")
+                        focusPolicy: Qt.NoFocus
+                        implicitHeight: 30
+                        topPadding: 5
+                        bottomPadding: 5
+                        leftPadding: 10
+                        rightPadding: 10
+                        font.pixelSize: 13
+                        onClicked: {
+                            view.pickerFill = false;
+                            view.pickerVerticalStretch = 1.0;
+                        }
+                    }
+
+                    Button {
                         text: qsTr("Apply / Done")
                         focusPolicy: Qt.NoFocus
                         implicitHeight: 30
@@ -1704,6 +1851,58 @@ Item {
                         Material.background: Material.accent
                         onClicked: view.closeSplitPicker(true)
                     }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    Label {
+                        text: qsTr("Vertical Stretch")
+                        color: "white"
+                        font.bold: true
+                        font.pixelSize: 13
+                    }
+
+                    Slider {
+                        id: splitPickerVerticalStretchSlider
+                        Layout.preferredWidth: 300
+                        implicitHeight: 28
+                        from: 1.0
+                        to: 2.0
+                        stepSize: 0.05
+                        snapMode: Slider.SnapAlways
+                        value: view.pickerVerticalStretch
+                        focusPolicy: Qt.NoFocus
+                        onMoved: {
+                            view.pickerVerticalStretch = Math.round(value * 20) / 20;
+                            if (view.pickerFill)
+                                view.pickerFill = false;
+                        }
+                        Keys.onEscapePressed: view.closeSplitPicker(false)
+                    }
+
+                    Label {
+                        Layout.preferredWidth: 52
+                        color: Material.accent
+                        font.bold: true
+                        font.pixelSize: 14
+                        text: view.pickerVerticalStretch.toFixed(2) + "×"
+                    }
+
+                    Label {
+                        color: "white"
+                        opacity: 0.8
+                        font.pixelSize: 13
+                        text: {
+                            const pct = Chiaki.window.splitVerticalStretchHeightPercent(
+                                view.pickerX, view.pickerY, view.pickerWidth, view.pickerHeight,
+                                view.pickerFill, view.pickerVerticalStretch);
+                            return qsTr("%1% height").arg(Math.round(pct));
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
                 }
 
                 RowLayout {

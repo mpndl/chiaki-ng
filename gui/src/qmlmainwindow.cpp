@@ -2529,6 +2529,28 @@ static bool split_crop_rect_equal(const QRectF &a, const QRectF &b)
            qFuzzyCompare(a.width(), b.width()) && qFuzzyCompare(a.height(), b.height());
 }
 
+static double clamp_split_vertical_stretch(double stretch)
+{
+    if (!qIsFinite(stretch))
+        return 1.0;
+    const double clamped = qBound(1.0, stretch, 2.0);
+    return std::round(clamped * 20.0) / 20.0;
+}
+
+// Fraction of the target height occupied by the crop when fitted (1.0x) inside
+// a target of the given aspect ratio. Remote Play video is 16:9 (1920x1080).
+static double split_crop_fit_height_fraction(const QRectF &rect, double target_aspect)
+{
+    if (target_aspect <= 0.0 || !qIsFinite(target_aspect))
+        return 1.0;
+    const double crop_width = qMax(1e-6, static_cast<double>(rect.width())) * 1920.0;
+    const double crop_height = qMax(1e-6, static_cast<double>(rect.height())) * 1080.0;
+    const double crop_aspect = crop_width / crop_height;
+    if (crop_aspect > target_aspect)
+        return qBound(0.0, target_aspect / crop_aspect, 1.0);
+    return 1.0;
+}
+
 // Map a normalized (0..1) region onto a frame's pixel-space crop rectangle.
 static pl_rect2df split_crop_to_frame_rect(const pl_rect2df &base, const QRectF &normalized)
 {
@@ -3617,6 +3639,101 @@ void QmlMainWindow::setSplitCropFill(bool fill)
     }
 }
 
+double QmlMainWindow::splitVerticalStretch() const
+{
+    QMutexLocker locker(&split_crop_mutex);
+    return split_vertical_stretch;
+}
+
+void QmlMainWindow::setSplitVerticalStretch(double stretch)
+{
+    const double clamped = clamp_split_vertical_stretch(stretch);
+    bool changed = false;
+    {
+        QMutexLocker locker(&split_crop_mutex);
+        if (!qFuzzyCompare(split_vertical_stretch, clamped)) {
+            split_vertical_stretch = clamped;
+            changed = true;
+        }
+    }
+    if (settings)
+        settings->SetSplitVerticalStretch(clamped);
+    if (changed) {
+        emit splitVerticalStretchChanged();
+        scheduleUpdate(true, UpdateRequestReason::Unknown);
+    }
+}
+
+double QmlMainWindow::splitVerticalStretchHeightPercent(qreal x, qreal y, qreal width, qreal height, bool fill, double stretch) const
+{
+    if (fill)
+        return 100.0;
+    const QRectF rect = clamp_split_crop_rect(QRectF(x, y, width, height));
+    const double target_aspect = (this->width() > 0 && this->height() > 0)
+        ? static_cast<double>(this->width()) / static_cast<double>(this->height())
+        : 16.0 / 9.0;
+    const double fit_height_fraction = split_crop_fit_height_fraction(rect, target_aspect);
+    return std::min(1.0, fit_height_fraction * clamp_split_vertical_stretch(stretch)) * 100.0;
+}
+
+void QmlMainWindow::nudgeSplitVerticalStretch(double delta)
+{
+    if (!splitCropEnabled())
+        return;
+    QRectF rect;
+    bool fill = false;
+    double current = 1.0;
+    {
+        QMutexLocker locker(&split_crop_mutex);
+        rect = split_crop_rect;
+        fill = split_crop_fill;
+        current = split_vertical_stretch;
+    }
+    const double target_aspect = (width() > 0 && height() > 0)
+        ? static_cast<double>(width()) / static_cast<double>(height())
+        : 16.0 / 9.0;
+    const double fit_height_fraction = split_crop_fit_height_fraction(rect, target_aspect);
+    if (fill) {
+        // When leaving Fill, start from the stretch that currently fills the target.
+        current = clamp_split_vertical_stretch(fit_height_fraction > 1e-6 ? 1.0 / fit_height_fraction : 2.0);
+    }
+    const double next = clamp_split_vertical_stretch(current + delta);
+
+    bool fill_changed = false;
+    bool stretch_changed = false;
+    {
+        QMutexLocker locker(&split_crop_mutex);
+        if (split_crop_fill) {
+            split_crop_fill = false;
+            fill_changed = true;
+        }
+        if (!qFuzzyCompare(split_vertical_stretch, next)) {
+            split_vertical_stretch = next;
+            stretch_changed = true;
+        }
+    }
+    if (settings) {
+        if (fill_changed)
+            settings->SetSplitCropFill(false);
+        if (stretch_changed)
+            settings->SetSplitVerticalStretch(next);
+    }
+    if (fill_changed)
+        emit splitCropFillChanged();
+    if (stretch_changed)
+        emit splitVerticalStretchChanged();
+    scheduleUpdate(true, UpdateRequestReason::Unknown);
+
+    if (next <= 1.0001) {
+        showToast(tr("Vertical Stretch: 1.00× (Fit)"));
+    } else {
+        const double height_percent = std::min(1.0, fit_height_fraction * next) * 100.0;
+        showToast(tr("Vertical Stretch: %1× (%2% height)")
+                      .arg(next, 0, 'f', 2)
+                      .arg(static_cast<int>(std::lround(height_percent))));
+    }
+}
+
 bool QmlMainWindow::splitPickerOpen() const
 {
     QMutexLocker locker(&split_crop_mutex);
@@ -3652,12 +3769,14 @@ void QmlMainWindow::setSplitPickerOpen(bool open)
     scheduleUpdate(true, UpdateRequestReason::Unknown);
 }
 
-void QmlMainWindow::applySplitCropRegion(qreal x, qreal y, qreal width, qreal height, bool fill)
+void QmlMainWindow::applySplitCropRegion(qreal x, qreal y, qreal width, qreal height, bool fill, double stretch)
 {
     const QRectF clamped = clamp_split_crop_rect(QRectF(x, y, width, height));
+    const double clamped_stretch = clamp_split_vertical_stretch(stretch);
     bool enabled_changed = false;
     bool rect_changed = false;
     bool fill_changed = false;
+    bool stretch_changed = false;
     {
         QMutexLocker locker(&split_crop_mutex);
         if (!split_crop_enabled) {
@@ -3672,10 +3791,15 @@ void QmlMainWindow::applySplitCropRegion(qreal x, qreal y, qreal width, qreal he
             split_crop_fill = fill;
             fill_changed = true;
         }
+        if (!qFuzzyCompare(split_vertical_stretch, clamped_stretch)) {
+            split_vertical_stretch = clamped_stretch;
+            stretch_changed = true;
+        }
     }
     if (settings) {
         settings->SetSplitCropRect(clamped);
         settings->SetSplitCropFill(fill);
+        settings->SetSplitVerticalStretch(clamped_stretch);
         settings->Sync();
     }
     if (enabled_changed) {
@@ -3686,6 +3810,8 @@ void QmlMainWindow::applySplitCropRegion(qreal x, qreal y, qreal width, qreal he
         emit splitCropRectChanged();
     if (fill_changed)
         emit splitCropFillChanged();
+    if (stretch_changed)
+        emit splitVerticalStretchChanged();
     scheduleUpdate(true, UpdateRequestReason::Unknown);
 }
 
@@ -3704,6 +3830,7 @@ QVariantList QmlMainWindow::splitCropPresets() const
         entry.insert(QStringLiteral("w"), preset.rect.width());
         entry.insert(QStringLiteral("h"), preset.rect.height());
         entry.insert(QStringLiteral("fill"), preset.fill);
+        entry.insert(QStringLiteral("verticalStretch"), preset.vertical_stretch);
         result.append(entry);
     }
     return result;
@@ -3742,9 +3869,11 @@ bool QmlMainWindow::applySplitCropPreset(int index)
         return false;
     const SplitCropPreset &preset = presets.at(index);
     const QRectF clamped = clamp_split_crop_rect(preset.rect);
+    const double clamped_stretch = clamp_split_vertical_stretch(preset.vertical_stretch);
     bool enabled_changed = false;
     bool rect_changed = false;
     bool fill_changed = false;
+    bool stretch_changed = false;
     bool peek_changed = false;
     {
         QMutexLocker locker(&split_crop_mutex);
@@ -3760,6 +3889,10 @@ bool QmlMainWindow::applySplitCropPreset(int index)
             split_crop_fill = preset.fill;
             fill_changed = true;
         }
+        if (!qFuzzyCompare(split_vertical_stretch, clamped_stretch)) {
+            split_vertical_stretch = clamped_stretch;
+            stretch_changed = true;
+        }
         if (split_peek_active) {
             split_peek_active = false;
             peek_changed = true;
@@ -3767,6 +3900,7 @@ bool QmlMainWindow::applySplitCropPreset(int index)
     }
     settings->SetSplitCropRect(clamped);
     settings->SetSplitCropFill(preset.fill);
+    settings->SetSplitVerticalStretch(clamped_stretch);
     settings->Sync();
     if (enabled_changed)
         emit splitCropEnabledChanged();
@@ -3774,13 +3908,15 @@ bool QmlMainWindow::applySplitCropPreset(int index)
         emit splitCropRectChanged();
     if (fill_changed)
         emit splitCropFillChanged();
+    if (stretch_changed)
+        emit splitVerticalStretchChanged();
     if (peek_changed)
         emit splitPeekActiveChanged();
     scheduleUpdate(true, UpdateRequestReason::Unknown);
     return true;
 }
 
-int QmlMainWindow::saveSplitCropPreset(const QString &name, qreal x, qreal y, qreal width, qreal height, bool fill)
+int QmlMainWindow::saveSplitCropPreset(const QString &name, qreal x, qreal y, qreal width, qreal height, bool fill, double stretch)
 {
     if (!settings)
         return -1;
@@ -3791,6 +3927,7 @@ int QmlMainWindow::saveSplitCropPreset(const QString &name, qreal x, qreal y, qr
     }
     QList<SplitCropPreset> presets = settings->GetSplitCropPresets();
     const QRectF clamped = clamp_split_crop_rect(QRectF(x, y, width, height));
+    const double clamped_stretch = clamp_split_vertical_stretch(stretch);
     int index = -1;
     for (int i = 0; i < presets.size(); i++) {
         if (presets.at(i).name.compare(trimmed, Qt::CaseInsensitive) == 0) {
@@ -3801,12 +3938,14 @@ int QmlMainWindow::saveSplitCropPreset(const QString &name, qreal x, qreal y, qr
     if (index >= 0) {
         presets[index].rect = clamped;
         presets[index].fill = fill;
+        presets[index].vertical_stretch = clamped_stretch;
         presets[index].name = trimmed;
     } else {
         SplitCropPreset preset;
         preset.name = trimmed;
         preset.rect = clamped;
         preset.fill = fill;
+        preset.vertical_stretch = clamped_stretch;
         presets.append(preset);
         index = presets.size() - 1;
     }
@@ -3817,7 +3956,7 @@ int QmlMainWindow::saveSplitCropPreset(const QString &name, qreal x, qreal y, qr
     return index;
 }
 
-bool QmlMainWindow::updateSplitCropPreset(int index, qreal x, qreal y, qreal width, qreal height, bool fill)
+bool QmlMainWindow::updateSplitCropPreset(int index, qreal x, qreal y, qreal width, qreal height, bool fill, double stretch)
 {
     if (!settings)
         return false;
@@ -3826,6 +3965,7 @@ bool QmlMainWindow::updateSplitCropPreset(int index, qreal x, qreal y, qreal wid
         return false;
     presets[index].rect = clamp_split_crop_rect(QRectF(x, y, width, height));
     presets[index].fill = fill;
+    presets[index].vertical_stretch = clamp_split_vertical_stretch(stretch);
     const QString preset_name = presets.at(index).name;
     settings->SetSplitCropPresets(presets);
     settings->Sync();
@@ -3919,14 +4059,17 @@ void QmlMainWindow::cycleSplitCropPreset()
     int current = -1;
     QRectF active_rect;
     bool active_fill = false;
+    double active_stretch = 1.0;
     {
         QMutexLocker locker(&split_crop_mutex);
         active_rect = split_crop_rect;
         active_fill = split_crop_fill;
+        active_stretch = split_vertical_stretch;
     }
     for (int i = 0; i < presets.size(); i++) {
         if (split_crop_rect_equal(presets.at(i).rect, active_rect) &&
-            presets.at(i).fill == active_fill) {
+            presets.at(i).fill == active_fill &&
+            qFuzzyCompare(clamp_split_vertical_stretch(presets.at(i).vertical_stretch), active_stretch)) {
             current = i;
             break;
         }
@@ -3957,12 +4100,14 @@ void QmlMainWindow::setSettings(Settings *new_settings)
     bool picker_changed = false;
     bool rect_changed = false;
     bool fill_changed = false;
+    bool stretch_changed = false;
     bool peek_changed = false;
     {
         QMutexLocker locker(&split_crop_mutex);
         const QRectF new_rect = settings ? clamp_split_crop_rect(settings->GetSplitCropRect())
                                          : QRectF(0.25, 0.50, 0.50, 0.50);
         const bool new_fill = settings ? settings->GetSplitCropFill() : false;
+        const double new_stretch = settings ? clamp_split_vertical_stretch(settings->GetSplitVerticalStretch()) : 1.0;
         if (split_crop_enabled) {
             split_crop_enabled = false;
             enabled_changed = true;
@@ -3983,6 +4128,10 @@ void QmlMainWindow::setSettings(Settings *new_settings)
             split_crop_fill = new_fill;
             fill_changed = true;
         }
+        if (!qFuzzyCompare(split_vertical_stretch, new_stretch)) {
+            split_vertical_stretch = new_stretch;
+            stretch_changed = true;
+        }
     }
     if (enabled_changed)
         emit splitCropEnabledChanged();
@@ -3994,6 +4143,8 @@ void QmlMainWindow::setSettings(Settings *new_settings)
         emit splitCropRectChanged();
     if (fill_changed)
         emit splitCropFillChanged();
+    if (stretch_changed)
+        emit splitVerticalStretchChanged();
     emit splitCropPresetsChanged();
     QString profile = settings->GetCurrentProfile();
     qCCritical(chiakiGui) << "Current Profile: " << profile;
@@ -5992,6 +6143,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
         split_crop_rect = settings ? clamp_split_crop_rect(settings->GetSplitCropRect())
                                    : QRectF(0.25, 0.50, 0.50, 0.50);
         split_crop_fill = settings ? settings->GetSplitCropFill() : false;
+        split_vertical_stretch = settings ? clamp_split_vertical_stretch(settings->GetSplitVerticalStretch()) : 1.0;
     }
     mouse_stick_decay_timer = new QTimer(this);
     mouse_stick_decay_timer->setSingleShot(true);
@@ -8543,6 +8695,7 @@ void QmlMainWindow::render()
     bool split_crop_active = false;
     bool split_crop_fill_snapshot = false;
     bool split_peek_active_snapshot = false;
+    double split_vertical_stretch_snapshot = 1.0;
     QRectF split_crop_rect_snapshot;
     {
         QMutexLocker locker(&split_crop_mutex);
@@ -8550,6 +8703,7 @@ void QmlMainWindow::render()
         split_peek_active_snapshot = split_peek_active;
         split_crop_active = split_crop_enabled && !split_picker_open && !split_peek_active_snapshot;
         split_crop_fill_snapshot = split_crop_fill;
+        split_vertical_stretch_snapshot = split_vertical_stretch;
         split_crop_rect_snapshot = split_crop_rect;
     }
 
@@ -8808,8 +8962,22 @@ void QmlMainWindow::render()
                 // Fill / Stretch: cropped region fills the whole output.
                 target_frame.crop = full_target_crop;
             } else {
-                // Fit / Keep Aspect: libplacebo fits the cropped region.
-                pl_rect2df_aspect_copy(&target_frame.crop, &crop, 0.0);
+                // Start from the standard centered Fit destination, then stretch
+                // vertically around the center while keeping Fit width.
+                pl_rect2df fit = full_target_crop;
+                pl_rect2df_aspect_copy(&fit, &crop, 0.0);
+                const float target_y0 = full_target_crop.y0;
+                const float target_h = full_target_crop.y1 - full_target_crop.y0;
+                const float fit_x0 = fit.x0;
+                const float fit_x1 = fit.x1;
+                const float fit_h = fit.y1 - fit.y0;
+                const float stretch = static_cast<float>(clamp_split_vertical_stretch(split_vertical_stretch_snapshot));
+                const float stretched_h = std::min(target_h, fit_h * stretch);
+                const float y0 = target_y0 + (target_h - stretched_h) * 0.5f;
+                target_frame.crop.x0 = fit_x0;
+                target_frame.crop.x1 = fit_x1;
+                target_frame.crop.y0 = y0;
+                target_frame.crop.y1 = y0 + stretched_h;
             }
         } else {
             switch (video_mode) {
@@ -9229,6 +9397,13 @@ bool QmlMainWindow::handleShortcut(QKeyEvent *event)
         releaseMouseToStickCapture("split_picker");
         if (has_video)
             setSplitPickerOpen(!splitPickerOpen());
+        return true;
+    case Qt::Key_Up:
+    case Qt::Key_Down:
+        if (!shift)
+            return false;
+        if (splitCropEnabled() && !splitPickerOpen())
+            nudgeSplitVerticalStretch(event->key() == Qt::Key_Up ? 0.05 : -0.05);
         return true;
     case Qt::Key_S:
         if (shift) {

@@ -94,6 +94,72 @@ Window {
             onEscapePressed: streamMenuWindow.closeRequested()
         }
 
+        Rectangle {
+            id: splitStretchPanel
+            visible: Chiaki.window.splitCropEnabled
+            enabled: visible
+            anchors {
+                top: parent.top
+                right: parent.right
+                topMargin: 12
+                rightMargin: 30
+            }
+            color: "#cc11151b"
+            radius: 8
+            border.color: "#44ffffff"
+            border.width: 1
+            width: splitStretchRow.implicitWidth + 20
+            height: splitStretchRow.implicitHeight + 14
+
+            RowLayout {
+                id: splitStretchRow
+                anchors.centerIn: parent
+                spacing: 8
+
+                Label {
+                    text: qsTr("Vertical Stretch")
+                    color: "white"
+                    font.pixelSize: 12
+                    font.bold: true
+                }
+
+                Slider {
+                    id: splitVerticalStretchSlider
+                    Layout.preferredWidth: 150
+                    implicitHeight: 24
+                    from: 1.0
+                    to: 2.0
+                    stepSize: 0.05
+                    snapMode: Slider.SnapAlways
+                    value: Chiaki.window.splitVerticalStretch
+                    focusPolicy: Qt.NoFocus
+                    onMoved: {
+                        if (Chiaki.window.splitCropFill)
+                            Chiaki.window.splitCropFill = false;
+                        Chiaki.window.splitVerticalStretch = Math.round(value * 20) / 20;
+                    }
+                    Keys.onEscapePressed: streamMenuWindow.closeRequested()
+                }
+
+                Label {
+                    Layout.preferredWidth: 110
+                    color: Material.accent
+                    font.pixelSize: 12
+                    font.bold: true
+                    text: {
+                        const stretch = Chiaki.window.splitVerticalStretch;
+                        const rect = Chiaki.window.splitCropRect;
+                        const fill = Chiaki.window.splitCropFill;
+                        if (fill)
+                            return qsTr("%1× (Fill)").arg(stretch.toFixed(2));
+                        const pct = Chiaki.window.splitVerticalStretchHeightPercent(
+                            rect.x, rect.y, rect.width, rect.height, fill, stretch);
+                        return qsTr("%1× (%2% h)").arg(stretch.toFixed(2)).arg(Math.round(pct));
+                    }
+                }
+            }
+        }
+
         RowLayout {
             anchors {
                 left: parent.left

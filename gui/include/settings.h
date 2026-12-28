@@ -199,6 +199,7 @@ struct SplitCropPreset
 	QString name;
 	QRectF rect;
 	bool fill = false;
+	double vertical_stretch = 1.0;
 };
 
 class Settings : public QObject
@@ -410,6 +411,8 @@ class Settings : public QObject
 		void SetSplitCropRect(const QRectF &rect);
 		bool GetSplitCropFill() const { return settings.value("settings/split_crop_fill", false).toBool(); }
 		void SetSplitCropFill(bool fill) { settings.setValue("settings/split_crop_fill", fill); }
+		double GetSplitVerticalStretch() const;
+		void SetSplitVerticalStretch(double stretch);
 		QList<SplitCropPreset> GetSplitCropPresets() const;
 		void SetSplitCropPresets(const QList<SplitCropPreset> &presets);
 		static QList<SplitCropPreset> GetStarterSplitCropPresets();
