@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Controls.Material
-import QtQuick.Controls.Basic as BasicStyle
 
 import org.streetpea.chiaking
 
@@ -24,7 +23,6 @@ FocusScope {
         if (opened)
             return;
         exitAfterTermination = exitAfter === true;
-        confirmField.text = "";
         sleepCheckbox.checked = false;
         restoreFocusItem = Window.window ? Window.window.activeFocusItem : null;
         opened = true;
@@ -116,47 +114,6 @@ FocusScope {
                     text: qsTr("This will sever your active PS5 Remote Play session with Sony. Reconnecting will require a full ~30–50s PSN handshake. If you only want to step away, use Park Session instead.")
                 }
 
-                Label {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 4
-                    wrapMode: Text.WordWrap
-                    horizontalAlignment: Text.AlignHCenter
-                    text: qsTr("Type DISCONNECT to unlock termination")
-                    color: "#f5f6f8"
-                    font.bold: true
-                    font.pixelSize: 15
-                }
-
-                BasicStyle.TextField {
-                    id: confirmField
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 48
-                    leftPadding: 14
-                    rightPadding: 14
-                    topPadding: 8
-                    bottomPadding: 8
-                    font.pixelSize: 18
-                    color: "#ffffff"
-                    placeholderTextColor: "#b0b8c4"
-                    selectionColor: Material.accent
-                    selectedTextColor: "#ffffff"
-                    horizontalAlignment: Text.AlignLeft
-                    verticalAlignment: TextInput.AlignVCenter
-                    placeholderText: qsTr("Type DISCONNECT")
-                    selectByMouse: true
-                    inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
-                    background: Rectangle {
-                        radius: 8
-                        color: "#16181d"
-                        border.width: confirmField.activeFocus ? 2 : 1
-                        border.color: confirmField.activeFocus ? Material.accent : "#4b5563"
-                    }
-                    Keys.onEscapePressed: (event) => {
-                        event.accepted = true;
-                        dangerZoneDialog.close();
-                    }
-                }
-
                 CheckBox {
                     id: sleepCheckbox
                     Layout.fillWidth: true
@@ -217,8 +174,6 @@ FocusScope {
                         topPadding: 10
                         bottomPadding: 10
                         text: qsTr("Terminate (No Sleep)")
-                        enabled: confirmField.text === "DISCONNECT"
-                        opacity: enabled ? 1.0 : 0.45
                         Material.background: "#d94b4b"
                         Material.foreground: "white"
                         Material.roundedScale: Material.SmallScale
@@ -240,8 +195,6 @@ FocusScope {
                         topPadding: 10
                         bottomPadding: 10
                         visible: sleepCheckbox.checked
-                        enabled: visible && confirmField.text === "DISCONNECT"
-                        opacity: enabled ? 1.0 : 0.45
                         text: qsTr("Terminate & Sleep PS5")
                         Material.background: "#d94b4b"
                         Material.foreground: "white"
