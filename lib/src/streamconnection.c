@@ -102,6 +102,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_init(ChiakiStreamConnecti
 	stream_connection->state_finished = false;
 	stream_connection->state_failed = false;
 	stream_connection->should_stop = false;
+	stream_connection->local_disconnected = false;
 	stream_connection->remote_disconnected = false;
 	stream_connection->remote_disconnect_reason = NULL;
 
@@ -139,7 +140,9 @@ CHIAKI_EXPORT void chiaki_stream_connection_fini(ChiakiStreamConnection *stream_
 static bool state_finished_cond_check(void *user)
 {
 	ChiakiStreamConnection *stream_connection = user;
-	return stream_connection->state_finished || stream_connection->should_stop || stream_connection->remote_disconnected;
+	return stream_connection->state_finished || stream_connection->state_failed ||
+		stream_connection->should_stop || stream_connection->local_disconnected ||
+		stream_connection->remote_disconnected;
 }
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_run(ChiakiStreamConnection *stream_connection, chiaki_socket_t *socket)
@@ -210,6 +213,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_run(ChiakiStreamConnectio
 	stream_connection->state = STATE_TAKION_CONNECT;
 	stream_connection->state_finished = false;
 	stream_connection->state_failed = false;
+	stream_connection->local_disconnected = false;
 	err = chiaki_takion_connect(&stream_connection->takion, &takion_info, socket);
 
 	if(err != CHIAKI_ERR_SUCCESS)
@@ -229,7 +233,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_run(ChiakiStreamConnectio
 	err = chiaki_cond_timedwait_pred(&stream_connection->state_cond, &stream_connection->state_mutex, EXPECT_TIMEOUT_MS, state_finished_cond_check, stream_connection);
 	assert(err == CHIAKI_ERR_SUCCESS || err == CHIAKI_ERR_TIMEOUT);
 	CHECK_STOP(close_takion);
-	if(err != CHIAKI_ERR_SUCCESS)
+	if(err != CHIAKI_ERR_SUCCESS || stream_connection->state_failed || !stream_connection->state_finished)
 	{
 		CHIAKI_LOGE(session->log, "StreamConnection Takion connect failed");
 		goto err_congestion_control;
@@ -311,6 +315,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_run(ChiakiStreamConnectio
 	err = chiaki_mutex_lock(&stream_connection->state_mutex);
 	assert(err == CHIAKI_ERR_SUCCESS);
 
+	int heartbeat_failures = 0;
 	while(true)
 	{
 		err = chiaki_cond_timedwait_pred(&stream_connection->state_cond, &stream_connection->state_mutex, HEARTBEAT_INTERVAL_MS, state_finished_cond_check, stream_connection);
@@ -319,9 +324,25 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_run(ChiakiStreamConnectio
 
 		err = stream_connection_send_heartbeat(stream_connection);
 		if(err != CHIAKI_ERR_SUCCESS)
+		{
 			CHIAKI_LOGE(stream_connection->log, "StreamConnection failed to send heartbeat");
+			heartbeat_failures++;
+			// The Takion thread tears down the transport asynchronously; do not
+			// keep a dead session alive forever if its disconnect callback was
+			// missed or its receive path is still blocked on a vanished route.
+			if(err == CHIAKI_ERR_DISCONNECTED || heartbeat_failures >= 5)
+			{
+				CHIAKI_LOGE(stream_connection->log, "StreamConnection lost transport connection");
+				stream_connection->local_disconnected = true;
+				stream_connection->state_failed = true;
+				break;
+			}
+		}
 		else
+		{
+			heartbeat_failures = 0;
 			CHIAKI_LOGV(stream_connection->log, "StreamConnection sent heartbeat");
+		}
 	}
 
 	err = chiaki_mutex_lock(&stream_connection->feedback_sender_mutex);
@@ -339,7 +360,8 @@ disconnect:
 		free(stream_connection->streaminfo_early_buf);
 		stream_connection->streaminfo_early_buf = NULL;
 	}
-	stream_connection_send_disconnect(stream_connection);
+	if(!stream_connection->local_disconnected)
+		stream_connection_send_disconnect(stream_connection);
 
 	if(stream_connection->should_stop)
 	{
@@ -350,6 +372,11 @@ disconnect:
 	{
 		CHIAKI_LOGI(stream_connection->log, "StreamConnection closing after Remote disconnected");
 		err = CHIAKI_ERR_DISCONNECTED;
+	}
+	else if(stream_connection->local_disconnected)
+	{
+		CHIAKI_LOGE(stream_connection->log, "StreamConnection losing transport connection");
+		err = CHIAKI_ERR_NETWORK;
 	}
 
 err_congestion_control:
@@ -406,8 +433,15 @@ static void stream_connection_takion_cb(ChiakiTakionEvent *event, void *user)
 			{
 				stream_connection->state_finished = event->type == CHIAKI_TAKION_EVENT_TYPE_CONNECTED;
 				stream_connection->state_failed = event->type == CHIAKI_TAKION_EVENT_TYPE_DISCONNECT;
-				chiaki_cond_signal(&stream_connection->state_cond);
 			}
+			else if(event->type == CHIAKI_TAKION_EVENT_TYPE_DISCONNECT)
+			{
+				// The Takion thread exits and closes the socket when its receive path
+				// fails; wake the stream loop so the session quits instead of
+				// heartbeating a dead descriptor forever.
+				stream_connection->local_disconnected = true;
+			}
+			chiaki_cond_signal(&stream_connection->state_cond);
 			chiaki_mutex_unlock(&stream_connection->state_mutex);
 			break;
 		case CHIAKI_TAKION_EVENT_TYPE_DATA:

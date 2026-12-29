@@ -74,6 +74,7 @@ typedef struct chiaki_stream_connection_t
 	bool state_finished;
 	bool state_failed;
 	bool should_stop;
+	bool local_disconnected;
 	bool remote_disconnected;
 	char *remote_disconnect_reason;
 

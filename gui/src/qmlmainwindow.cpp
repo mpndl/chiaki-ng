@@ -4226,6 +4226,16 @@ void QmlMainWindow::setSettings(Settings *new_settings)
 
 void QmlMainWindow::show()
 {
+    // QML is loaded once per window. Later show() calls (resuming a parked
+    // session, reopening from the tray, etc.) must only re-show the native
+    // window: creating another Main.qml root item leaves the old one parented
+    // to quick_window and results in duplicated/overlapping UI and duplicated
+    // signal connections after a park/resume cycle.
+    if (quick_item) {
+        QWindow::show();
+        return;
+    }
+
     QQmlComponent component(qml_engine, QUrl(QStringLiteral("qrc:/Main.qml")));
     if (!component.isReady()) {
         qCCritical(chiakiGui) << "Component not ready\n" << component.errors();
