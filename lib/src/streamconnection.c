@@ -232,10 +232,12 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_run(ChiakiStreamConnectio
 
 	err = chiaki_cond_timedwait_pred(&stream_connection->state_cond, &stream_connection->state_mutex, EXPECT_TIMEOUT_MS, state_finished_cond_check, stream_connection);
 	assert(err == CHIAKI_ERR_SUCCESS || err == CHIAKI_ERR_TIMEOUT);
-	CHECK_STOP(close_takion);
+	CHECK_STOP(err_congestion_control);
 	if(err != CHIAKI_ERR_SUCCESS || stream_connection->state_failed || !stream_connection->state_finished)
 	{
 		CHIAKI_LOGE(session->log, "StreamConnection Takion connect failed");
+		if(err == CHIAKI_ERR_SUCCESS)
+			err = CHIAKI_ERR_NETWORK;
 		goto err_congestion_control;
 	}
 
@@ -255,7 +257,8 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_run(ChiakiStreamConnectio
 	assert(err == CHIAKI_ERR_SUCCESS || err == CHIAKI_ERR_TIMEOUT);
 	CHECK_STOP(disconnect);
 
-	if(!stream_connection->state_finished)
+	if(err != CHIAKI_ERR_SUCCESS || !stream_connection->state_finished ||
+		stream_connection->state_failed || stream_connection->local_disconnected)
 	{
 		if(err == CHIAKI_ERR_TIMEOUT)
 			CHIAKI_LOGE(session->log, "StreamConnection bang receive timeout");
@@ -279,7 +282,8 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_run(ChiakiStreamConnectio
 	assert(err == CHIAKI_ERR_SUCCESS || err == CHIAKI_ERR_TIMEOUT);
 	CHECK_STOP(disconnect);
 
-	if(!stream_connection->state_finished)
+	if(err != CHIAKI_ERR_SUCCESS || !stream_connection->state_finished ||
+		stream_connection->state_failed || stream_connection->local_disconnected)
 	{
 		if(err == CHIAKI_ERR_TIMEOUT)
 			CHIAKI_LOGE(session->log, "StreamConnection streaminfo receive timeout");
@@ -351,8 +355,6 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_run(ChiakiStreamConnectio
 	chiaki_feedback_sender_fini(&stream_connection->feedback_sender);
 	chiaki_mutex_unlock(&stream_connection->feedback_sender_mutex);
 
-	err = CHIAKI_ERR_SUCCESS;
-
 disconnect:
 	CHIAKI_LOGI(session->log, "StreamConnection is disconnecting");
 	if(stream_connection->streaminfo_early_buf)
@@ -377,6 +379,11 @@ disconnect:
 	{
 		CHIAKI_LOGE(stream_connection->log, "StreamConnection losing transport connection");
 		err = CHIAKI_ERR_NETWORK;
+	}
+	else if(stream_connection->state_failed)
+	{
+		CHIAKI_LOGE(stream_connection->log, "StreamConnection failed");
+		err = CHIAKI_ERR_UNKNOWN;
 	}
 
 err_congestion_control:
@@ -433,6 +440,7 @@ static void stream_connection_takion_cb(ChiakiTakionEvent *event, void *user)
 			{
 				stream_connection->state_finished = event->type == CHIAKI_TAKION_EVENT_TYPE_CONNECTED;
 				stream_connection->state_failed = event->type == CHIAKI_TAKION_EVENT_TYPE_DISCONNECT;
+				chiaki_cond_signal(&stream_connection->state_cond);
 			}
 			else if(event->type == CHIAKI_TAKION_EVENT_TYPE_DISCONNECT)
 			{
@@ -440,8 +448,8 @@ static void stream_connection_takion_cb(ChiakiTakionEvent *event, void *user)
 				// fails; wake the stream loop so the session quits instead of
 				// heartbeating a dead descriptor forever.
 				stream_connection->local_disconnected = true;
+				chiaki_cond_signal(&stream_connection->state_cond);
 			}
-			chiaki_cond_signal(&stream_connection->state_cond);
 			chiaki_mutex_unlock(&stream_connection->state_mutex);
 			break;
 		case CHIAKI_TAKION_EVENT_TYPE_DATA:

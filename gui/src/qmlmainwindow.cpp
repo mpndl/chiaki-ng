@@ -2807,6 +2807,7 @@ QmlMainWindow::~QmlMainWindow()
         doneOpenGLContextCurrent();
 
     delete quick_item;
+    quick_item = nullptr;
     delete quick_window;
     // calls invalidate here if not already called
     delete quick_render;
