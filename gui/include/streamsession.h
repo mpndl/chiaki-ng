@@ -370,7 +370,12 @@ class StreamSession : public QObject
 		double GetAveragePacketLoss()	{ return average_packet_loss; }
 		double GetRttMs() const	{ return static_cast<double>(session.rtt_us) / 1000.0; }
 		void SetMouseStickRight(int16_t x, int16_t y);
+		void SetMouseStickLeft(int16_t x, int16_t y);
 		void SetMouseStickTriggers(uint8_t l2, uint8_t r2);
+		void SetMouseStickButtons(uint32_t buttons);
+		void SetMouseStickState(int16_t left_x, int16_t left_y,
+		                        int16_t right_x, int16_t right_y,
+		                        uint8_t l2, uint8_t r2, uint32_t buttons);
 		void ClearMouseStick();
 		quint64 DecoderFlushGeneration() const { return decoder_flush_generation.loadRelaxed(); }
 		int GetFramesLost()		{ return frames_lost; }

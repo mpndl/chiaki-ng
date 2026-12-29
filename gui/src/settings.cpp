@@ -1302,13 +1302,46 @@ void Settings::SetMouseToStickDeadzone(float deadzone)
 
 float Settings::GetMouseToStickSmoothing() const
 {
-	const float value = settings.value("settings/mouse_to_stick_smoothing", 0.15).toFloat();
+	const float value = settings.value("settings/mouse_to_stick_smoothing", 0.20).toFloat();
 	return std::clamp(value, 0.0f, 0.80f);
 }
 
 void Settings::SetMouseToStickSmoothing(float smoothing)
 {
 	settings.setValue("settings/mouse_to_stick_smoothing", std::clamp(smoothing, 0.0f, 0.80f));
+}
+
+float Settings::GetMouseToStickYScale() const
+{
+	const float value = settings.value("settings/mouse_to_stick_y_scale", 1.0).toFloat();
+	return std::clamp(value, 0.40f, 1.80f);
+}
+
+void Settings::SetMouseToStickYScale(float scale)
+{
+	settings.setValue("settings/mouse_to_stick_y_scale", std::clamp(scale, 0.40f, 1.80f));
+}
+
+float Settings::GetMouseToStickAdsScale() const
+{
+	const float value = settings.value("settings/mouse_to_stick_ads_scale", 0.85).toFloat();
+	return std::clamp(value, 0.30f, 1.50f);
+}
+
+void Settings::SetMouseToStickAdsScale(float scale)
+{
+	settings.setValue("settings/mouse_to_stick_ads_scale", std::clamp(scale, 0.30f, 1.50f));
+}
+
+float Settings::GetMouseToStickCurve() const
+{
+	const float value = settings.value("settings/mouse_to_stick_curve", 0.65).toFloat();
+	return std::clamp(value, 0.30f, 1.50f);
+}
+
+void Settings::SetMouseToStickCurve(float curve)
+{
+	settings.setValue("settings/mouse_to_stick_curve", std::clamp(curve, 0.30f, 1.50f));
 }
 
 bool Settings::GetMouseToStickInvertY() const
@@ -1319,6 +1352,16 @@ bool Settings::GetMouseToStickInvertY() const
 void Settings::SetMouseToStickInvertY(bool invert)
 {
 	settings.setValue("settings/mouse_to_stick_invert_y", invert);
+}
+
+bool Settings::GetMouseToStickShowDebug() const
+{
+	return settings.value("settings/mouse_to_stick_show_debug", false).toBool();
+}
+
+void Settings::SetMouseToStickShowDebug(bool show)
+{
+	settings.setValue("settings/mouse_to_stick_show_debug", show);
 }
 
 bool Settings::GetDpadTouchEnabled() const

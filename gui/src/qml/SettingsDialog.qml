@@ -3136,9 +3136,31 @@ DialogView {
 
                             C.CheckBox {
                                 id: mouseToStickEnabled
-                                text: qsTr("Enable mouse-to-right-stick (Ctrl+Shift+K captures; LMB=R2, RMB=L2)")
+                                text: qsTr("Enable mouse-to-right-stick (Ctrl+Shift+K captures; LMB=R2, RMB=L2, Esc releases)")
                                 checked: Chiaki.settings.mouseToStickEnabled
                                 onToggled: Chiaki.settings.mouseToStickEnabled = checked
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Black Ops 3 Preset:")
+                            }
+
+                            C.Button {
+                                id: mouseToStickBo3Preset
+                                text: qsTr("BO3 Preset")
+                                onClicked: {
+                                    Chiaki.settings.applyMouseToStickBO3Preset();
+                                    Chiaki.window.showToast(qsTr("BO3 mouse-to-stick preset applied — set in-game aim sensitivity to 14/14"));
+                                }
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("(1.00x, 0.16 anti-deadzone, 0.65 curve, 0.18 smoothing, 0.85 ADS)")
                             }
                         }
                         RowLayout {
@@ -3234,7 +3256,103 @@ DialogView {
                             Label {
                                 Layout.alignment: Qt.AlignRight
                                 Layout.leftMargin: 100
-                                text: qsTr("(0.15)")
+                                text: qsTr("(0.20)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Mouse-to-Stick Y Scale:")
+                            }
+
+                            C.Slider {
+                                id: mouseToStickYScale
+                                Layout.preferredWidth: 250
+                                from: 0.40
+                                to: 1.80
+                                stepSize: 0.01
+                                value: Chiaki.settings.mouseToStickYScale
+                                onMoved: Chiaki.settings.mouseToStickYScale = value
+                                Label {
+                                    anchors {
+                                        left: parent.right
+                                        verticalCenter: parent.verticalCenter
+                                        leftMargin: 10
+                                    }
+                                    text: parent.value.toFixed(2)
+                                }
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                Layout.leftMargin: 100
+                                text: qsTr("(1.00)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Mouse-to-Stick ADS Scale (RMB/L2 Held):")
+                            }
+
+                            C.Slider {
+                                id: mouseToStickAdsScale
+                                Layout.preferredWidth: 250
+                                from: 0.30
+                                to: 1.50
+                                stepSize: 0.01
+                                value: Chiaki.settings.mouseToStickAdsScale
+                                onMoved: Chiaki.settings.mouseToStickAdsScale = value
+                                Label {
+                                    anchors {
+                                        left: parent.right
+                                        verticalCenter: parent.verticalCenter
+                                        leftMargin: 10
+                                    }
+                                    text: parent.value.toFixed(2)
+                                }
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                Layout.leftMargin: 100
+                                text: qsTr("(0.85)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Mouse-to-Stick Radial Curve:")
+                            }
+
+                            C.Slider {
+                                id: mouseToStickCurve
+                                Layout.preferredWidth: 250
+                                from: 0.30
+                                to: 1.50
+                                stepSize: 0.01
+                                value: Chiaki.settings.mouseToStickCurve
+                                onMoved: Chiaki.settings.mouseToStickCurve = value
+                                Label {
+                                    anchors {
+                                        left: parent.right
+                                        verticalCenter: parent.verticalCenter
+                                        leftMargin: 10
+                                    }
+                                    text: parent.value.toFixed(2)
+                                }
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                Layout.leftMargin: 100
+                                text: qsTr("(0.65)")
                             }
                         }
                         RowLayout {
@@ -3250,7 +3368,6 @@ DialogView {
                                 text: qsTr("Invert vertical mouse motion")
                                 checked: Chiaki.settings.mouseToStickInvertY
                                 onToggled: Chiaki.settings.mouseToStickInvertY = checked
-                                lastInFocusChain: true
                             }
 
                             Label {
@@ -3262,10 +3379,44 @@ DialogView {
                             spacing: 10
                             Layout.alignment: Qt.AlignHCenter
                             Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Aim Debug Readout:")
+                            }
+
+                            C.CheckBox {
+                                id: mouseToStickShowDebug
+                                text: qsTr("Show Aim Debug Readout")
+                                checked: Chiaki.settings.mouseToStickShowDebug
+                                onToggled: Chiaki.settings.mouseToStickShowDebug = checked
+                                lastInFocusChain: true
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("(dx, dy → r_in → out %)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 900
                                 horizontalAlignment: Text.AlignHCenter
-                                text: qsTr("Wayland note: GNOME Wayland cannot reliably warp the pointer; keep the cursor inside the window or launch with QT_QPA_PLATFORM=xcb for full capture.")
+                                text: qsTr("BO3 keybinds while captured: WASD = left stick (normalized diagonals), LMB = R2, RMB = L2, Space = Cross, Shift = L3, C/Ctrl = Circle, R/F/E = Square, 1/2/Wheel = Triangle, G = R1, Q = L1, V/MMB = R3, Tab = Touchpad, Alt = Options. Esc releases capture.")
+                                font.pixelSize: 13
+                                opacity: 0.75
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 900
+                                horizontalAlignment: Text.AlignHCenter
+                                text: qsTr("Wayland note: pointer lock + relative pointer are used automatically on Wayland. If the compositor denies pointer lock, launch with QT_QPA_PLATFORM=xcb for the X11 warp/grab fallback (Flatpak requires --socket=x11). BO3 preset targets in-game aim sensitivity 14/14; 1.00x maps 18,000 counts/s to full deflection.")
                                 font.pixelSize: 13
                                 opacity: 0.75
                                 wrapMode: Text.WordWrap

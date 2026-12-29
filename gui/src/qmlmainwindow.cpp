@@ -1,9 +1,12 @@
 #include "qmlmainwindow.h"
 #include "qmlbackend.h"
 #include "qmlsvgprovider.h"
+#include "waylandmousecapture.h"
 #include "chiaki/log.h"
 #include "chiaki/time.h"
 #include "streamsession.h"
+
+#include <chiaki/controller.h>
 
 #include <qpa/qplatformnativeinterface.h>
 
@@ -29,6 +32,8 @@ extern "C" {
 #include <QLocalSocket>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QKeyEvent>
+#include <QWheelEvent>
 #include <QPointer>
 #include <QSessionManager>
 #include <QSocketNotifier>
@@ -2692,6 +2697,8 @@ QmlMainWindow::~QmlMainWindow()
     shutdown_signal_notifier = nullptr;
 #endif
     releaseMouseToStickCapture("destructor");
+    delete wayland_mouse_capture;
+    wayland_mouse_capture = nullptr;
 
     // A normal exit isn't a crash, whether or not Vulkan showed a frame or the queued clear ran
     if (settings && render_backend == RenderBackend::Vulkan) {
@@ -3278,10 +3285,12 @@ void QmlMainWindow::openDangerZoneDialog()
 void QmlMainWindow::setDangerZoneDialogOpen(bool open)
 {
     danger_zone_dialog_open = open;
-    if (open)
+    if (open) {
+        releaseMouseToStickCapture("danger_zone");
         qCInfo(chiakiGui) << "Danger Zone dialog opened; stream shortcuts suppressed";
-    else
+    } else {
         qCInfo(chiakiGui) << "Danger Zone dialog closed";
+    }
 }
 
 void QmlMainWindow::terminateSessionDangerZone(bool sleepConsole, bool exitAfter)
@@ -6205,15 +6214,38 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
         split_crop_fill = settings ? settings->GetSplitCropFill() : false;
         split_vertical_stretch = settings ? clamp_split_vertical_stretch(settings->GetSplitVerticalStretch()) : 1.0;
     }
-    mouse_stick_decay_timer = new QTimer(this);
-    mouse_stick_decay_timer->setSingleShot(true);
-    mouse_stick_decay_timer->setInterval(55);
-    connect(mouse_stick_decay_timer, &QTimer::timeout, this, &QmlMainWindow::decayMouseToStick);
-    mouse_stick_sample_timer = new QTimer(this);
-    mouse_stick_sample_timer->setSingleShot(true);
-    mouse_stick_sample_timer->setInterval(16);
-    mouse_stick_sample_timer->setTimerType(Qt::PreciseTimer);
-    connect(mouse_stick_sample_timer, &QTimer::timeout, this, &QmlMainWindow::flushMouseToStickMotion);
+    mouse_stick_tick_timer = new QTimer(this);
+    mouse_stick_tick_timer->setTimerType(Qt::PreciseTimer);
+    mouse_stick_tick_timer->setInterval(8);
+    connect(mouse_stick_tick_timer, &QTimer::timeout, this, &QmlMainWindow::tickMouseToStick);
+    mouse_stick_wheel_triangle_timer = new QTimer(this);
+    mouse_stick_wheel_triangle_timer->setSingleShot(true);
+    mouse_stick_wheel_triangle_timer->setInterval(120);
+    connect(mouse_stick_wheel_triangle_timer, &QTimer::timeout, this, [this]() {
+        mouse_stick_wheel_triangle = false;
+        if (mouse_stick_captured) {
+            rebuildBO3State();
+            applyMouseToStickState();
+        }
+    });
+    if (QGuiApplication::platformName().contains(QStringLiteral("xcb"), Qt::CaseInsensitive))
+        mouse_stick_backend_name = QStringLiteral("X11 (warp/grab)");
+    else if (!WaylandMouseCapture::platformIsWayland())
+        mouse_stick_backend_name = QGuiApplication::platformName();
+    wayland_mouse_capture = new WaylandMouseCapture(this);
+    connect(wayland_mouse_capture, &WaylandMouseCapture::relativeMotion,
+            this, &QmlMainWindow::handleWaylandRelativeMotion);
+    connect(wayland_mouse_capture, &WaylandMouseCapture::captureLost, this, [this](const QString &reason) {
+        if (!mouse_stick_captured)
+            return;
+        releaseMouseToStickCapture("wayland_lost");
+        showToast(tr("Mouse-to-stick capture lost: %1").arg(reason));
+    });
+    if (WaylandMouseCapture::platformIsWayland()) {
+        wayland_mouse_capture->isSupported();
+        mouse_stick_backend_name = wayland_mouse_capture->backendName();
+    }
+    updateMouseToStickDebugText(true);
 
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
         if (state != Qt::ApplicationActive) {
@@ -9195,6 +9227,61 @@ void QmlMainWindow::render()
 
 }
 
+static bool bo3KeyIsMapped(int key)
+{
+    switch (key) {
+    case Qt::Key_W:
+    case Qt::Key_A:
+    case Qt::Key_S:
+    case Qt::Key_D:
+    case Qt::Key_Space:
+    case Qt::Key_Shift:
+    case Qt::Key_C:
+    case Qt::Key_Control:
+    case Qt::Key_R:
+    case Qt::Key_F:
+    case Qt::Key_E:
+    case Qt::Key_1:
+    case Qt::Key_2:
+    case Qt::Key_G:
+    case Qt::Key_Q:
+    case Qt::Key_V:
+    case Qt::Key_Tab:
+    case Qt::Key_Alt:
+        return true;
+    default:
+        return false;
+    }
+}
+
+void QmlMainWindow::resetMouseToStickState()
+{
+    if (mouse_stick_tick_timer)
+        mouse_stick_tick_timer->stop();
+    if (mouse_stick_wheel_triangle_timer)
+        mouse_stick_wheel_triangle_timer->stop();
+    mouse_stick_last_valid = false;
+    mouse_stick_pending_delta = QPointF();
+    mouse_stick_last_tick_us = 0;
+    mouse_stick_x = 0.0;
+    mouse_stick_y = 0.0;
+    mouse_stick_left_x = 0;
+    mouse_stick_left_y = 0;
+    mouse_stick_right_x = 0;
+    mouse_stick_right_y = 0;
+    mouse_stick_l2 = 0;
+    mouse_stick_r2 = 0;
+    mouse_stick_buttons = 0;
+    bo3_held_keys.clear();
+    bo3_middle_mouse_held = false;
+    mouse_stick_wheel_triangle = false;
+    mouse_stick_debug_dx = 0.0;
+    mouse_stick_debug_dy = 0.0;
+    mouse_stick_debug_r_in = 0.0;
+    mouse_stick_debug_out_x = 0.0;
+    mouse_stick_debug_out_y = 0.0;
+}
+
 void QmlMainWindow::startMouseToStickCapture()
 {
     if (!settings || !settings->GetMouseToStickEnabled()) {
@@ -9203,26 +9290,36 @@ void QmlMainWindow::startMouseToStickCapture()
     }
     if (mouse_stick_captured)
         return;
-    if (!session || !has_video || grab_input > 0 || splitPickerOpen() ||
+    if (!session || !has_video || sessionParked() || danger_zone_dialog_open ||
+        grab_input > 0 || splitPickerOpen() ||
         overlay_interaction_active.loadAcquire() != 0 || textInputHasFocus()) {
         showToast(tr("Mouse-to-stick is available during active gameplay"));
         return;
     }
 
-    mouse_stick_wayland = QGuiApplication::platformName().contains(QStringLiteral("wayland"), Qt::CaseInsensitive);
-    mouse_stick_captured = true;
-    mouse_stick_last_valid = false;
-    mouse_stick_sample_delta = QPointF();
-    mouse_stick_sample_start_us = 0;
-    if (mouse_stick_sample_timer)
-        mouse_stick_sample_timer->stop();
-    mouse_stick_x = 0.0;
-    mouse_stick_y = 0.0;
-    mouse_stick_l2 = 0;
-    mouse_stick_r2 = 0;
+    resetMouseToStickState();
     session->ClearMouseStick();
+    mouse_stick_wayland = WaylandMouseCapture::platformIsWayland();
+    mouse_stick_native_wayland = false;
+    mouse_stick_captured = true;
+    mouse_stick_last_tick_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
 
-    if (!mouse_stick_wayland) {
+    if (mouse_stick_wayland) {
+        mouse_stick_backend_name = QStringLiteral("Wayland (cursor fallback)");
+        if (!handle())
+            create();
+        setCursor(Qt::BlankCursor);
+        if (wayland_mouse_capture && wayland_mouse_capture->start(this)) {
+            mouse_stick_native_wayland = true;
+            mouse_stick_backend_name = QStringLiteral("Wayland (pointer lock)");
+        } else {
+            qCWarning(chiakiGui) << "Wayland pointer lock unavailable; using relative mouse-event fallback";
+        }
+    } else {
+        if (QGuiApplication::platformName().contains(QStringLiteral("xcb"), Qt::CaseInsensitive))
+            mouse_stick_backend_name = QStringLiteral("X11 (warp/grab)");
+        else
+            mouse_stick_backend_name = QStringLiteral("%1 (warp/grab)").arg(QGuiApplication::platformName());
         setMouseGrabEnabled(true);
         setCursor(Qt::BlankCursor);
         if (width() > 0 && height() > 0) {
@@ -9231,58 +9328,126 @@ void QmlMainWindow::startMouseToStickCapture()
             mouse_stick_last_pos = center;
             mouse_stick_last_valid = true;
         }
-        showToast(tr("Mouse-to-stick active — Esc releases capture"));
-    } else {
-        // Qt's Wayland client cannot reliably warp the cursor (QCursor::setPos is a no-op
-        // on GNOME Wayland) and SDL is not used for mouse input here, so do not attempt a
-        // pointer lock/grab. Relative QMouseEvent deltas still work while the pointer is
-        // over the window; the cursor may reach the screen edge. QT_QPA_PLATFORM=xcb gives
-        // the full warp + grab capture path.
-        showToast(tr("Mouse-to-stick active (Wayland: cursor may hit edge; use QT_QPA_PLATFORM=xcb)"));
     }
+
+    if (mouse_stick_tick_timer)
+        mouse_stick_tick_timer->start();
+    updateMouseToStickDebugText(true);
+    if (mouse_stick_native_wayland)
+        showToast(tr("Mouse-to-stick active (Wayland pointer lock) — Esc releases capture"));
+    else if (mouse_stick_wayland)
+        showToast(tr("Mouse-to-stick active (Wayland cursor fallback — launch with QT_QPA_PLATFORM=xcb for full capture)"));
+    else
+        showToast(tr("Mouse-to-stick active — Esc releases capture"));
     qCInfo(chiakiGui) << "Mouse-to-stick capture enabled; platform=" << QGuiApplication::platformName()
-                      << "wayland=" << mouse_stick_wayland;
+                      << "wayland=" << mouse_stick_wayland
+                      << "nativeWayland=" << mouse_stick_native_wayland
+                      << "backend=" << mouse_stick_backend_name;
 }
 
 void QmlMainWindow::releaseMouseToStickCapture(const char *reason)
 {
     if (!mouse_stick_captured)
         return;
+    const bool was_native_wayland = mouse_stick_native_wayland;
+    const bool was_wayland = mouse_stick_wayland;
     mouse_stick_captured = false;
-    if (mouse_stick_decay_timer)
-        mouse_stick_decay_timer->stop();
-    if (mouse_stick_sample_timer)
-        mouse_stick_sample_timer->stop();
-    mouse_stick_sample_delta = QPointF();
-    mouse_stick_sample_start_us = 0;
-    mouse_stick_x = 0.0;
-    mouse_stick_y = 0.0;
-    mouse_stick_l2 = 0;
-    mouse_stick_r2 = 0;
-    mouse_stick_last_valid = false;
+    if (wayland_mouse_capture)
+        wayland_mouse_capture->stop();
+    resetMouseToStickState();
+    mouse_stick_native_wayland = false;
     if (session)
         session->ClearMouseStick();
-    if (!mouse_stick_wayland)
+    if (!was_wayland)
         setMouseGrabEnabled(false);
     if (grab_input == 0 && has_video && settings && settings->GetHideCursor() && !splitPickerOpen())
         setCursor(Qt::BlankCursor);
     else
         setCursor(Qt::ArrowCursor);
-    qCInfo(chiakiGui) << "Mouse-to-stick capture released:" << reason;
+    updateMouseToStickDebugText(true);
+    qCInfo(chiakiGui) << "Mouse-to-stick capture released:" << reason
+                      << "nativeWayland=" << was_native_wayland;
 }
 
-void QmlMainWindow::decayMouseToStick()
+void QmlMainWindow::rebuildBO3State()
 {
-    if (!mouse_stick_captured)
+    uint32_t buttons = 0;
+    if (bo3_held_keys.contains(Qt::Key_Space))
+        buttons |= CHIAKI_CONTROLLER_BUTTON_CROSS;
+    if (bo3_held_keys.contains(Qt::Key_Shift))
+        buttons |= CHIAKI_CONTROLLER_BUTTON_L3;
+    if (bo3_held_keys.contains(Qt::Key_C) || bo3_held_keys.contains(Qt::Key_Control))
+        buttons |= CHIAKI_CONTROLLER_BUTTON_MOON;
+    if (bo3_held_keys.contains(Qt::Key_R) || bo3_held_keys.contains(Qt::Key_F) ||
+        bo3_held_keys.contains(Qt::Key_E))
+        buttons |= CHIAKI_CONTROLLER_BUTTON_BOX;
+    if (bo3_held_keys.contains(Qt::Key_1) || bo3_held_keys.contains(Qt::Key_2) ||
+        mouse_stick_wheel_triangle)
+        buttons |= CHIAKI_CONTROLLER_BUTTON_PYRAMID;
+    if (bo3_held_keys.contains(Qt::Key_G))
+        buttons |= CHIAKI_CONTROLLER_BUTTON_R1;
+    if (bo3_held_keys.contains(Qt::Key_Q))
+        buttons |= CHIAKI_CONTROLLER_BUTTON_L1;
+    if (bo3_held_keys.contains(Qt::Key_V) || bo3_middle_mouse_held)
+        buttons |= CHIAKI_CONTROLLER_BUTTON_R3;
+    if (bo3_held_keys.contains(Qt::Key_Tab))
+        buttons |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
+    if (bo3_held_keys.contains(Qt::Key_Alt))
+        buttons |= CHIAKI_CONTROLLER_BUTTON_OPTIONS;
+    mouse_stick_buttons = buttons;
+
+    const int x = (bo3_held_keys.contains(Qt::Key_D) ? 1 : 0) -
+                  (bo3_held_keys.contains(Qt::Key_A) ? 1 : 0);
+    const int y = (bo3_held_keys.contains(Qt::Key_S) ? 1 : 0) -
+                  (bo3_held_keys.contains(Qt::Key_W) ? 1 : 0);
+    if (x != 0 && y != 0) {
+        // Normalized 8-way diagonal: total magnitude is 1.0, not sqrt(2).
+        constexpr int16_t diagonal = 23170; // round(32767 / sqrt(2))
+        mouse_stick_left_x = static_cast<int16_t>(x * diagonal);
+        mouse_stick_left_y = static_cast<int16_t>(y * diagonal);
+    } else {
+        mouse_stick_left_x = static_cast<int16_t>(x * 32767);
+        mouse_stick_left_y = static_cast<int16_t>(y * 32767);
+    }
+}
+
+void QmlMainWindow::applyMouseToStickState()
+{
+    if (!mouse_stick_captured || !session)
         return;
-    if (mouse_stick_sample_timer)
-        mouse_stick_sample_timer->stop();
-    mouse_stick_sample_delta = QPointF();
-    mouse_stick_sample_start_us = 0;
-    mouse_stick_x = 0.0;
-    mouse_stick_y = 0.0;
-    if (session)
-        session->SetMouseStickRight(0, 0);
+    session->SetMouseStickState(mouse_stick_left_x, mouse_stick_left_y,
+                                mouse_stick_right_x, mouse_stick_right_y,
+                                mouse_stick_l2, mouse_stick_r2, mouse_stick_buttons);
+}
+
+void QmlMainWindow::updateMouseToStickDebugText(bool force)
+{
+    const qint64 now_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
+    if (!force && mouse_stick_debug_last_emit_us > 0 &&
+        now_us - mouse_stick_debug_last_emit_us < 33000)
+        return;
+    mouse_stick_debug_last_emit_us = now_us;
+    const QString state = mouse_stick_captured ? QStringLiteral("ON") : QStringLiteral("OFF");
+    const QString text = QStringLiteral("Mouse-to-Stick: %1 | %2\ndx %3, dy %4 -> r_in %5 -> out_x %6%, out_y %7%")
+        .arg(state, mouse_stick_backend_name)
+        .arg(mouse_stick_debug_dx, 0, 'f', 1)
+        .arg(mouse_stick_debug_dy, 0, 'f', 1)
+        .arg(mouse_stick_debug_r_in, 0, 'f', 3)
+        .arg(mouse_stick_debug_out_x * 100.0, 0, 'f', 1)
+        .arg(mouse_stick_debug_out_y * 100.0, 0, 'f', 1);
+    if (text != mouse_stick_debug_text || force) {
+        mouse_stick_debug_text = text;
+        emit mouseToStickDebugChanged();
+    }
+}
+
+void QmlMainWindow::handleWaylandRelativeMotion(double dx, double dy)
+{
+    if (!mouse_stick_captured || !mouse_stick_native_wayland || !settings)
+        return;
+    if (!std::isfinite(dx) || !std::isfinite(dy))
+        return;
+    updateMouseToStickMotion(QPointF(dx, dy));
 }
 
 void QmlMainWindow::updateMouseToStickMotion(const QPointF &delta)
@@ -9291,75 +9456,100 @@ void QmlMainWindow::updateMouseToStickMotion(const QPointF &delta)
         return;
     if (delta.isNull())
         return;
-
-    // Accumulate deltas over a short fixed window so the mapping depends on mouse
-    // speed (counts/second), not on how often the OS/compositor delivers events.
-    // High-DPI, high-polling mice (e.g. 3200 DPI at 1000 Hz) otherwise deliver
-    // deltas far too small for the old per-event scaling to escape the deadzone.
-    if (mouse_stick_sample_start_us == 0)
-        mouse_stick_sample_start_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
-    mouse_stick_sample_delta += delta;
-    if (mouse_stick_sample_timer && !mouse_stick_sample_timer->isActive())
-        mouse_stick_sample_timer->start();
-    if (mouse_stick_decay_timer)
-        mouse_stick_decay_timer->start();
+    if (!std::isfinite(delta.x()) || !std::isfinite(delta.y()))
+        return;
+    mouse_stick_pending_delta += delta;
 }
 
-void QmlMainWindow::flushMouseToStickMotion()
+void QmlMainWindow::tickMouseToStick()
 {
     if (!mouse_stick_captured || !settings)
         return;
-    const QPointF delta = mouse_stick_sample_delta;
-    const qint64 start_us = mouse_stick_sample_start_us;
-    mouse_stick_sample_delta = QPointF();
-    mouse_stick_sample_start_us = 0;
-    if (delta.isNull() || start_us <= 0)
+    if (!settings->GetMouseToStickEnabled()) {
+        releaseMouseToStickCapture("disabled");
         return;
+    }
 
     const qint64 now_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
-    const double elapsed_s = std::max((now_us - start_us) / 1000000.0, 1.0 / 1000.0);
+    double dt = 0.008;
+    if (mouse_stick_last_tick_us > 0) {
+        const double elapsed = static_cast<double>(now_us - mouse_stick_last_tick_us) / 1000000.0;
+        if (elapsed > 0.0)
+            dt = std::clamp(elapsed, 0.001, 0.05);
+    }
+    mouse_stick_last_tick_us = now_us;
+
+    const QPointF pending = mouse_stick_pending_delta;
+    mouse_stick_pending_delta = QPointF();
+
     const double sensitivity = static_cast<double>(settings->GetMouseToStickSensitivity());
     const double deadzone = static_cast<double>(settings->GetMouseToStickDeadzone());
     const double smoothing = static_cast<double>(settings->GetMouseToStickSmoothing());
+    const double y_scale = static_cast<double>(settings->GetMouseToStickYScale());
+    const double ads_scale = static_cast<double>(settings->GetMouseToStickAdsScale());
+    const double curve = static_cast<double>(settings->GetMouseToStickCurve());
     const bool invert_y = settings->GetMouseToStickInvertY();
 
     // 1.0x is calibrated to 300 counts per 60 Hz frame (18,000 counts/s).
     // At 3200 DPI that is full deflection at ~5.6 in/s. Anti-deadzone is an
     // output offset, not an input speed cutoff, so slow motion still turns.
     constexpr double reference_counts_per_second = 300.0 * 60.0;
-    double vx = (delta.x() / elapsed_s) * sensitivity / reference_counts_per_second;
-    double vy = (delta.y() / elapsed_s) * sensitivity / reference_counts_per_second;
+    const double raw_vx = (pending.x() / dt) * sensitivity / reference_counts_per_second;
+    const double raw_vy = (pending.y() / dt) * sensitivity / reference_counts_per_second;
+
+    double alpha = 1.0;
+    if (smoothing > 0.0) {
+        const double tau = std::max(smoothing * 0.10, 1e-4);
+        alpha = 1.0 - std::exp(-dt / tau);
+    }
+    mouse_stick_x += (raw_vx - mouse_stick_x) * alpha;
+    mouse_stick_y += (raw_vy - mouse_stick_y) * alpha;
+
+    double vx = mouse_stick_x;
+    double vy = mouse_stick_y * y_scale;
+    if (mouse_stick_l2 != 0) {
+        vx *= ads_scale;
+        vy *= ads_scale;
+    }
     if (invert_y)
         vy = -vy;
 
-    // Smooth the normalized 2D velocity vector before applying anti-deadzone.
-    const double alpha = 1.0 - smoothing;
-    mouse_stick_x += (vx - mouse_stick_x) * alpha;
-    mouse_stick_y += (vy - mouse_stick_y) * alpha;
-    vx = mouse_stick_x;
-    vy = mouse_stick_y;
-
     const double magnitude = std::hypot(vx, vy);
-    if (magnitude <= 1e-4) {
+    constexpr double epsilon = 1e-4;
+    mouse_stick_debug_dx = pending.x();
+    mouse_stick_debug_dy = pending.y();
+    if (magnitude <= epsilon) {
         // Snap tiny decayed residuals to zero so anti-deadzone cannot keep the camera moving.
         mouse_stick_x = 0.0;
         mouse_stick_y = 0.0;
-        if (session)
-            session->SetMouseStickRight(0, 0);
+        mouse_stick_right_x = 0;
+        mouse_stick_right_y = 0;
+        mouse_stick_debug_r_in = 0.0;
+        mouse_stick_debug_out_x = 0.0;
+        mouse_stick_debug_out_y = 0.0;
+        applyMouseToStickState();
+        updateMouseToStickDebugText();
         return;
     }
 
+    const double clamped_magnitude = std::min(magnitude, 1.0);
+    const double curved = std::pow(clamped_magnitude, std::max(curve, 0.01));
     const double anti_deadzone = std::clamp(deadzone, 0.0, 0.50);
+    const double out_r = anti_deadzone + (1.0 - anti_deadzone) * curved;
     const double ux = vx / magnitude;
     const double uy = vy / magnitude;
-    const double clamped_magnitude = std::min(magnitude, 1.0);
-    const double out_r = anti_deadzone + (1.0 - anti_deadzone) * clamped_magnitude;
+    const double out_x = ux * out_r;
+    const double out_y = uy * out_r;
 
-    const long rx = std::lround(ux * out_r * 32767.0);
-    const long ry = std::lround(uy * out_r * 32767.0);
-    if (session)
-        session->SetMouseStickRight(static_cast<int16_t>(std::clamp(rx, -32767L, 32767L)),
-                                    static_cast<int16_t>(std::clamp(ry, -32767L, 32767L)));
+    const long rx = std::lround(out_x * 32767.0);
+    const long ry = std::lround(out_y * 32767.0);
+    mouse_stick_right_x = static_cast<int16_t>(std::clamp(rx, -32767L, 32767L));
+    mouse_stick_right_y = static_cast<int16_t>(std::clamp(ry, -32767L, 32767L));
+    mouse_stick_debug_r_in = magnitude;
+    mouse_stick_debug_out_x = out_x;
+    mouse_stick_debug_out_y = out_y;
+    applyMouseToStickState();
+    updateMouseToStickDebugText();
 }
 
 bool QmlMainWindow::handleMouseToStickEvent(QMouseEvent *mouse_event)
@@ -9373,6 +9563,8 @@ bool QmlMainWindow::handleMouseToStickEvent(QMouseEvent *mouse_event)
 
     switch (mouse_event->type()) {
     case QEvent::MouseMove: {
+        if (mouse_stick_native_wayland)
+            return true;
         const QPointF pos = mouse_event->globalPosition();
         QPointF delta(0.0, 0.0);
         if (mouse_stick_last_valid)
@@ -9394,16 +9586,21 @@ bool QmlMainWindow::handleMouseToStickEvent(QMouseEvent *mouse_event)
         updateMouseToStickMotion(delta);
         return true;
     }
+    case QEvent::MouseButtonDblClick:
     case QEvent::MouseButtonPress:
     case QEvent::MouseButtonRelease: {
-        const bool pressed = mouse_event->type() == QEvent::MouseButtonPress;
-        if (mouse_event->button() == Qt::LeftButton)
+        const bool pressed = mouse_event->type() != QEvent::MouseButtonRelease;
+        if (mouse_event->button() == Qt::LeftButton) {
             mouse_stick_r2 = pressed ? 0xff : 0;
-        else if (mouse_event->button() == Qt::RightButton)
+        } else if (mouse_event->button() == Qt::RightButton) {
             mouse_stick_l2 = pressed ? 0xff : 0;
-        else
+        } else if (mouse_event->button() == Qt::MiddleButton) {
+            bo3_middle_mouse_held = pressed;
+            rebuildBO3State();
+        } else {
             return true;
-        session->SetMouseStickTriggers(mouse_stick_l2, mouse_stick_r2);
+        }
+        applyMouseToStickState();
         return true;
     }
     default:
@@ -9411,10 +9608,87 @@ bool QmlMainWindow::handleMouseToStickEvent(QMouseEvent *mouse_event)
     }
 }
 
+bool QmlMainWindow::handleMouseToStickWheel(QWheelEvent *wheel_event)
+{
+    if (!mouse_stick_captured || !session)
+        return false;
+    if (sessionParked() || danger_zone_dialog_open || grab_input > 0 || splitPickerOpen() ||
+        overlay_interaction_active.loadAcquire() != 0 || textInputHasFocus())
+        return false;
+    const QPoint angle = wheel_event->angleDelta();
+    const QPoint pixel = wheel_event->pixelDelta();
+    if (angle.isNull() && pixel.isNull())
+        return true;
+    mouse_stick_wheel_triangle = true;
+    rebuildBO3State();
+    applyMouseToStickState();
+    if (mouse_stick_wheel_triangle_timer)
+        mouse_stick_wheel_triangle_timer->start();
+    return true;
+}
+
+bool QmlMainWindow::handleBO3KeyEvent(QKeyEvent *event)
+{
+    if (!mouse_stick_captured || !session)
+        return false;
+    if (sessionParked() || danger_zone_dialog_open || grab_input > 0 || splitPickerOpen() ||
+        overlay_interaction_active.loadAcquire() != 0 || textInputHasFocus())
+        return false;
+
+    const int key = event->key();
+    const Qt::KeyboardModifiers modifiers = event->modifiers();
+    const bool is_press = event->type() == QEvent::KeyPress;
+    const bool is_release = event->type() == QEvent::KeyRelease;
+    if (!is_press && !is_release)
+        return false;
+
+    if (modifiers.testFlag(Qt::MetaModifier))
+        return false;
+
+    // Alt+Tab must not leak the Tab binding (Touchpad) or leave Options latched.
+    // Other Alt combinations keep their game bindings and still allow Alt/Options
+    // to be held while moving with WASD.
+    if (modifiers.testFlag(Qt::AltModifier) && key != Qt::Key_Alt && key == Qt::Key_Tab) {
+        if (bo3_held_keys.remove(Qt::Key_Alt)) {
+            rebuildBO3State();
+            applyMouseToStickState();
+        }
+        return true;
+    }
+
+    if (!bo3KeyIsMapped(key))
+        return false;
+    if (event->isAutoRepeat())
+        return true;
+
+    if (is_press) {
+        bo3_held_keys.insert(key);
+    } else {
+        if (!bo3_held_keys.remove(key))
+            return true;
+    }
+    rebuildBO3State();
+    applyMouseToStickState();
+    return true;
+}
+
+void QmlMainWindow::suppressMouseToStickModifiers()
+{
+    bool changed = false;
+    if (bo3_held_keys.remove(Qt::Key_Control))
+        changed = true;
+    if (bo3_held_keys.remove(Qt::Key_Shift))
+        changed = true;
+    if (changed) {
+        rebuildBO3State();
+        applyMouseToStickState();
+    }
+}
+
 bool QmlMainWindow::handleShortcut(QKeyEvent *event)
 {
-    if (event->modifiers() == Qt::NoModifier && event->key() == Qt::Key_Escape) {
-        if (backend && backend->autoReconnectActive()) {
+    if (event->key() == Qt::Key_Escape) {
+        if (event->modifiers() == Qt::NoModifier && backend && backend->autoReconnectActive()) {
             backend->cancelAutoReconnect();
             return true;
         }
@@ -9619,7 +9893,8 @@ bool QmlMainWindow::event(QEvent *event)
         setSplitPeekActive(false);
         releaseMouseToStickCapture("focus_lost");
     }
-    if (event->type() == QEvent::Leave && mouse_stick_captured && mouse_stick_wayland)
+    if (event->type() == QEvent::Leave && mouse_stick_captured && mouse_stick_wayland &&
+        !mouse_stick_native_wayland)
         releaseMouseToStickCapture("pointer_left");
     const bool picker_open = splitPickerOpen();
     switch (event->type()) {
@@ -9642,7 +9917,17 @@ bool QmlMainWindow::event(QEvent *event)
         }
         QGuiApplication::sendEvent(quick_window, event);
         break;
+    case QEvent::Wheel:
+        if (mouse_stick_captured &&
+            handleMouseToStickWheel(static_cast<QWheelEvent*>(event)))
+            return true;
+        QGuiApplication::sendEvent(quick_window, event);
+        break;
     case QEvent::MouseButtonDblClick:
+        if (mouse_stick_captured) {
+            handleMouseToStickEvent(static_cast<QMouseEvent*>(event));
+            return true;
+        }
         if (picker_open)
             break;
         if(!settings->GetFullscreenDoubleClickEnabled())
@@ -9663,12 +9948,20 @@ bool QmlMainWindow::event(QEvent *event)
         if (event->type() == QEvent::KeyPress) {
             if (handleSplitPeekKey(static_cast<QKeyEvent*>(event)))
                 return true;
-            if (handleShortcut(static_cast<QKeyEvent*>(event)))
+            if (handleShortcut(static_cast<QKeyEvent*>(event))) {
+                // Release controller modifier bindings used by stream shortcuts
+                // (Ctrl+Shift+K, Ctrl+O, Ctrl+G, Ctrl+B, etc.) so they do not
+                // stay latched while the shortcut key itself is consumed.
+                if (mouse_stick_captured)
+                    suppressMouseToStickModifiers();
                 return true;
+            }
         }
         {
         QKeyEvent *e = static_cast<QKeyEvent*>(event);
         if (handleSplitPeekKey(e))
+            return true;
+        if (handleBO3KeyEvent(e))
             return true;
         if (session && !sessionParked() && !grab_input && !picker_open && !textInputHasFocus()) {
             if (!e->spontaneous()) {

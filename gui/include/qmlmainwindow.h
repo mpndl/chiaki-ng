@@ -7,6 +7,7 @@
 #include <QAtomicInteger>
 #include <QElapsedTimer>
 #include <QRectF>
+#include <QSet>
 #include <QWindow>
 #include <QQuickWindow>
 #include <QLoggingCategory>
@@ -59,6 +60,9 @@ class StatsOverlayWidget;
 class BufferedPlaybackPacerThread;
 class DeferredPresentPacerThread;
 class DeferredSwapThread;
+class WaylandMouseCapture;
+class QKeyEvent;
+class QWheelEvent;
 
 class QmlMainWindow : public QWindow
 {
@@ -86,6 +90,9 @@ class QmlMainWindow : public QWindow
     Q_PROPERTY(bool sessionParkedOverlayVisible READ sessionParkedOverlayVisible NOTIFY sessionParkedChanged)
     Q_PROPERTY(bool sessionEndedWhileParked READ sessionEndedWhileParked NOTIFY sessionParkedChanged)
     Q_PROPERTY(QString endedWhileParkedMessage READ endedWhileParkedMessage NOTIFY endedWhileParkedChanged)
+    Q_PROPERTY(bool mouseToStickCaptured READ mouseToStickCaptured NOTIFY mouseToStickDebugChanged)
+    Q_PROPERTY(QString mouseToStickBackend READ mouseToStickBackend NOTIFY mouseToStickDebugChanged)
+    Q_PROPERTY(QString mouseToStickDebugText READ mouseToStickDebugText NOTIFY mouseToStickDebugChanged)
 
 public:
     enum class UpdateRequestReason {
@@ -212,6 +219,9 @@ public:
     bool sessionParkedOverlayVisible() const { return sessionParked() && !parked_tray_available; }
     bool sessionEndedWhileParked() const { return session_ended_while_parked; }
     QString endedWhileParkedMessage() const { return ended_while_parked_message; }
+    bool mouseToStickCaptured() const { return mouse_stick_captured; }
+    QString mouseToStickBackend() const { return mouse_stick_backend_name; }
+    QString mouseToStickDebugText() const { return mouse_stick_debug_text; }
     static QString instanceSocketPath();
     void handleParkedSessionEnded(bool userInitiated);
     void finishDangerZoneTermination(bool exitAfter);
@@ -254,6 +264,7 @@ signals:
     void splitPeekActiveChanged();
     void sessionParkedChanged();
     void endedWhileParkedChanged();
+    void mouseToStickDebugChanged();
     void dangerZoneDialogRequested();
     void toastRequested(const QString &message);
 
@@ -343,10 +354,17 @@ private:
     bool textInputHasFocus() const;
     void startMouseToStickCapture();
     void releaseMouseToStickCapture(const char *reason);
+    void resetMouseToStickState();
     bool handleMouseToStickEvent(QMouseEvent *mouse_event);
+    bool handleMouseToStickWheel(QWheelEvent *wheel_event);
+    bool handleBO3KeyEvent(QKeyEvent *event);
+    void suppressMouseToStickModifiers();
+    void handleWaylandRelativeMotion(double dx, double dy);
     void updateMouseToStickMotion(const QPointF &delta);
-    void flushMouseToStickMotion();
-    void decayMouseToStick();
+    void tickMouseToStick();
+    void rebuildBO3State();
+    void applyMouseToStickState();
+    void updateMouseToStickDebugText(bool force = false);
     void updateTrayActions();
     void resumeSessionInternal(bool show_resume_toast);
     void showWindowAndRaise();
@@ -448,17 +466,35 @@ private:
     // Experimental mouse-to-right-stick capture state (GUI thread only).
     bool mouse_stick_captured = false;
     bool mouse_stick_wayland = false;
+    bool mouse_stick_native_wayland = false;
     bool mouse_stick_last_valid = false;
     QPointF mouse_stick_last_pos;
-    QPointF mouse_stick_sample_delta;
-    qint64 mouse_stick_sample_start_us = 0;
-    // Smoothed normalized 2D mouse velocity (before radial anti-deadzone mapping).
+    QPointF mouse_stick_pending_delta;
+    qint64 mouse_stick_last_tick_us = 0;
+    // Smoothed normalized 2D mouse velocity (before Y/ADS/curve/anti-deadzone mapping).
     double mouse_stick_x = 0.0;
     double mouse_stick_y = 0.0;
+    int16_t mouse_stick_left_x = 0;
+    int16_t mouse_stick_left_y = 0;
+    int16_t mouse_stick_right_x = 0;
+    int16_t mouse_stick_right_y = 0;
     uint8_t mouse_stick_l2 = 0;
     uint8_t mouse_stick_r2 = 0;
-    QTimer *mouse_stick_decay_timer = nullptr;
-    QTimer *mouse_stick_sample_timer = nullptr;
+    uint32_t mouse_stick_buttons = 0;
+    QSet<int> bo3_held_keys;
+    bool bo3_middle_mouse_held = false;
+    bool mouse_stick_wheel_triangle = false;
+    QTimer *mouse_stick_tick_timer = nullptr;
+    QTimer *mouse_stick_wheel_triangle_timer = nullptr;
+    WaylandMouseCapture *wayland_mouse_capture = nullptr;
+    QString mouse_stick_backend_name;
+    QString mouse_stick_debug_text;
+    double mouse_stick_debug_dx = 0.0;
+    double mouse_stick_debug_dy = 0.0;
+    double mouse_stick_debug_r_in = 0.0;
+    double mouse_stick_debug_out_x = 0.0;
+    double mouse_stick_debug_out_y = 0.0;
+    qint64 mouse_stick_debug_last_emit_us = 0;
 
     // Park / keep-alive state.
     QAtomicInteger<int> session_parked{0};

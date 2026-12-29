@@ -497,8 +497,16 @@ class Settings : public QObject
 		void SetMouseToStickDeadzone(float deadzone);
 		float GetMouseToStickSmoothing() const;
 		void SetMouseToStickSmoothing(float smoothing);
+		float GetMouseToStickYScale() const;
+		void SetMouseToStickYScale(float scale);
+		float GetMouseToStickAdsScale() const;
+		void SetMouseToStickAdsScale(float scale);
+		float GetMouseToStickCurve() const;
+		void SetMouseToStickCurve(float curve);
 		bool GetMouseToStickInvertY() const;
 		void SetMouseToStickInvertY(bool invert);
+		bool GetMouseToStickShowDebug() const;
+		void SetMouseToStickShowDebug(bool show);
 
 		bool GetDpadTouchEnabled() const;
 		void SetDpadTouchEnabled(bool enabled);

@@ -54,8 +54,71 @@ set(SOURCE_FILES
 	src/qmlsvgprovider.cpp
 	include/systemdinhibit.h
 	src/systemdinhibit.cpp
+	include/waylandmousecapture.h
+	src/waylandmousecapture.cpp
 	)
 set(RESOURCE_FILES "")
+
+set(CHIAKI_HAVE_WAYLAND_POINTER_LOCK OFF)
+set(CHIAKI_WAYLAND_GENERATED_DIR "")
+if(UNIX AND NOT APPLE)
+	find_package(Qt6 QUIET COMPONENTS WaylandClient)
+	find_package(PkgConfig QUIET)
+	if(PkgConfig_FOUND)
+		pkg_check_modules(WAYLAND_CLIENT QUIET IMPORTED_TARGET wayland-client)
+		pkg_check_modules(WAYLAND_PROTOCOLS QUIET wayland-protocols)
+	endif()
+	find_program(WAYLAND_SCANNER_EXECUTABLE NAMES wayland-scanner)
+	if(TARGET Qt6::WaylandClient AND WAYLAND_CLIENT_FOUND AND WAYLAND_SCANNER_EXECUTABLE)
+		if(WAYLAND_PROTOCOLS_FOUND)
+			pkg_get_variable(WAYLAND_PROTOCOLS_DIR wayland-protocols pkgdatadir)
+		endif()
+		if(NOT WAYLAND_PROTOCOLS_DIR)
+			set(WAYLAND_PROTOCOLS_DIR "/usr/share/wayland-protocols")
+		endif()
+		set(WAYLAND_POINTER_CONSTRAINTS_XML
+			"${WAYLAND_PROTOCOLS_DIR}/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml")
+		set(WAYLAND_RELATIVE_POINTER_XML
+			"${WAYLAND_PROTOCOLS_DIR}/unstable/relative-pointer/relative-pointer-unstable-v1.xml")
+		if(EXISTS "${WAYLAND_POINTER_CONSTRAINTS_XML}" AND EXISTS "${WAYLAND_RELATIVE_POINTER_XML}")
+			set(CHIAKI_HAVE_WAYLAND_POINTER_LOCK ON)
+			set(CHIAKI_WAYLAND_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated-wayland-protocols")
+			set(WAYLAND_POINTER_CONSTRAINTS_HEADER
+				"${CHIAKI_WAYLAND_GENERATED_DIR}/pointer-constraints-unstable-v1-client-protocol.h")
+			set(WAYLAND_POINTER_CONSTRAINTS_SOURCE
+				"${CHIAKI_WAYLAND_GENERATED_DIR}/pointer-constraints-unstable-v1-protocol.c")
+			set(WAYLAND_RELATIVE_POINTER_HEADER
+				"${CHIAKI_WAYLAND_GENERATED_DIR}/relative-pointer-unstable-v1-client-protocol.h")
+			set(WAYLAND_RELATIVE_POINTER_SOURCE
+				"${CHIAKI_WAYLAND_GENERATED_DIR}/relative-pointer-unstable-v1-protocol.c")
+			add_custom_command(
+				OUTPUT "${WAYLAND_POINTER_CONSTRAINTS_HEADER}" "${WAYLAND_POINTER_CONSTRAINTS_SOURCE}"
+				COMMAND "${CMAKE_COMMAND}" -E make_directory "${CHIAKI_WAYLAND_GENERATED_DIR}"
+				COMMAND "${WAYLAND_SCANNER_EXECUTABLE}" client-header
+					"${WAYLAND_POINTER_CONSTRAINTS_XML}" "${WAYLAND_POINTER_CONSTRAINTS_HEADER}"
+				COMMAND "${WAYLAND_SCANNER_EXECUTABLE}" private-code
+					"${WAYLAND_POINTER_CONSTRAINTS_XML}" "${WAYLAND_POINTER_CONSTRAINTS_SOURCE}"
+				DEPENDS "${WAYLAND_POINTER_CONSTRAINTS_XML}"
+				COMMENT "Generating Wayland pointer-constraints protocol bindings"
+				VERBATIM)
+			add_custom_command(
+				OUTPUT "${WAYLAND_RELATIVE_POINTER_HEADER}" "${WAYLAND_RELATIVE_POINTER_SOURCE}"
+				COMMAND "${CMAKE_COMMAND}" -E make_directory "${CHIAKI_WAYLAND_GENERATED_DIR}"
+				COMMAND "${WAYLAND_SCANNER_EXECUTABLE}" client-header
+					"${WAYLAND_RELATIVE_POINTER_XML}" "${WAYLAND_RELATIVE_POINTER_HEADER}"
+				COMMAND "${WAYLAND_SCANNER_EXECUTABLE}" private-code
+					"${WAYLAND_RELATIVE_POINTER_XML}" "${WAYLAND_RELATIVE_POINTER_SOURCE}"
+				DEPENDS "${WAYLAND_RELATIVE_POINTER_XML}"
+				COMMENT "Generating Wayland relative-pointer protocol bindings"
+				VERBATIM)
+			list(APPEND SOURCE_FILES
+				"${WAYLAND_POINTER_CONSTRAINTS_HEADER}"
+				"${WAYLAND_POINTER_CONSTRAINTS_SOURCE}"
+				"${WAYLAND_RELATIVE_POINTER_HEADER}"
+				"${WAYLAND_RELATIVE_POINTER_SOURCE}")
+		endif()
+	endif()
+endif()
 
 if(APPLE)
 	list(APPEND RESOURCE_FILES "chiaking.icns")
@@ -93,6 +156,11 @@ add_executable(chiaki WIN32
 		${SOURCE_FILES}
 )
 target_include_directories(chiaki PRIVATE include)
+if(CHIAKI_HAVE_WAYLAND_POINTER_LOCK)
+	target_include_directories(chiaki PRIVATE "${CHIAKI_WAYLAND_GENERATED_DIR}")
+	target_compile_definitions(chiaki PRIVATE CHIAKI_HAVE_WAYLAND_POINTER_LOCK)
+	target_link_libraries(chiaki Qt6::WaylandClient PkgConfig::WAYLAND_CLIENT)
+endif()
 
 add_library(placebo-libav-impl src/libav_impl.c)
 target_link_libraries(placebo-libav-impl PkgConfig::LIBPLACEBO FFMPEG::avcodec FFMPEG::avutil FFMPEG::avformat)

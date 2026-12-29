@@ -1022,6 +1022,39 @@ void QmlSettings::setMouseToStickSmoothing(float smoothing)
     emit mouseToStickSmoothingChanged();
 }
 
+float QmlSettings::mouseToStickYScale() const
+{
+    return settings->GetMouseToStickYScale();
+}
+
+void QmlSettings::setMouseToStickYScale(float scale)
+{
+    settings->SetMouseToStickYScale(scale);
+    emit mouseToStickYScaleChanged();
+}
+
+float QmlSettings::mouseToStickAdsScale() const
+{
+    return settings->GetMouseToStickAdsScale();
+}
+
+void QmlSettings::setMouseToStickAdsScale(float scale)
+{
+    settings->SetMouseToStickAdsScale(scale);
+    emit mouseToStickAdsScaleChanged();
+}
+
+float QmlSettings::mouseToStickCurve() const
+{
+    return settings->GetMouseToStickCurve();
+}
+
+void QmlSettings::setMouseToStickCurve(float curve)
+{
+    settings->SetMouseToStickCurve(curve);
+    emit mouseToStickCurveChanged();
+}
+
 bool QmlSettings::mouseToStickInvertY() const
 {
     return settings->GetMouseToStickInvertY();
@@ -1031,6 +1064,17 @@ void QmlSettings::setMouseToStickInvertY(bool invert)
 {
     settings->SetMouseToStickInvertY(invert);
     emit mouseToStickInvertYChanged();
+}
+
+bool QmlSettings::mouseToStickShowDebug() const
+{
+    return settings->GetMouseToStickShowDebug();
+}
+
+void QmlSettings::setMouseToStickShowDebug(bool show)
+{
+    settings->SetMouseToStickShowDebug(show);
+    emit mouseToStickShowDebugChanged();
 }
 
 bool QmlSettings::keyboardEnabled() const
@@ -2176,6 +2220,29 @@ bool QmlSettings::applyQualityPreset(const QString &preset)
     return true;
 }
 
+void QmlSettings::applyMouseToStickBO3Preset()
+{
+    // Black Ops 3 reference tuning: 1.00x maps 18,000 counts/s to full deflection.
+    // These values assume the in-game aim sensitivity is 14/14 for both sticks.
+    settings->SetMouseToStickEnabled(true);
+    settings->SetMouseToStickSensitivity(1.0f);
+    settings->SetMouseToStickDeadzone(0.16f);
+    settings->SetMouseToStickSmoothing(0.18f);
+    settings->SetMouseToStickYScale(1.0f);
+    settings->SetMouseToStickAdsScale(0.85f);
+    settings->SetMouseToStickCurve(0.65f);
+    settings->SetMouseToStickInvertY(false);
+    settings->Sync();
+    emit mouseToStickEnabledChanged();
+    emit mouseToStickSensitivityChanged();
+    emit mouseToStickDeadzoneChanged();
+    emit mouseToStickSmoothingChanged();
+    emit mouseToStickYScaleChanged();
+    emit mouseToStickAdsScaleChanged();
+    emit mouseToStickCurveChanged();
+    emit mouseToStickInvertYChanged();
+}
+
 void QmlSettings::deleteRegisteredHost(int index)
 {
     settings->RemoveRegisteredHost(settings->GetRegisteredHosts().value(index).GetServerMAC());
@@ -2305,7 +2372,11 @@ void QmlSettings::refreshAllKeys()
     emit mouseToStickSensitivityChanged();
     emit mouseToStickDeadzoneChanged();
     emit mouseToStickSmoothingChanged();
+    emit mouseToStickYScaleChanged();
+    emit mouseToStickAdsScaleChanged();
+    emit mouseToStickCurveChanged();
     emit mouseToStickInvertYChanged();
+    emit mouseToStickShowDebugChanged();
     emit keyboardEnabledChanged();
     emit dpadTouchEnabledChanged();
     emit iDROnFECFailureEnabledChanged();

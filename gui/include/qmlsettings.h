@@ -99,7 +99,11 @@ class QmlSettings : public QObject
     Q_PROPERTY(float mouseToStickSensitivity READ mouseToStickSensitivity WRITE setMouseToStickSensitivity NOTIFY mouseToStickSensitivityChanged)
     Q_PROPERTY(float mouseToStickDeadzone READ mouseToStickDeadzone WRITE setMouseToStickDeadzone NOTIFY mouseToStickDeadzoneChanged)
     Q_PROPERTY(float mouseToStickSmoothing READ mouseToStickSmoothing WRITE setMouseToStickSmoothing NOTIFY mouseToStickSmoothingChanged)
+    Q_PROPERTY(float mouseToStickYScale READ mouseToStickYScale WRITE setMouseToStickYScale NOTIFY mouseToStickYScaleChanged)
+    Q_PROPERTY(float mouseToStickAdsScale READ mouseToStickAdsScale WRITE setMouseToStickAdsScale NOTIFY mouseToStickAdsScaleChanged)
+    Q_PROPERTY(float mouseToStickCurve READ mouseToStickCurve WRITE setMouseToStickCurve NOTIFY mouseToStickCurveChanged)
     Q_PROPERTY(bool mouseToStickInvertY READ mouseToStickInvertY WRITE setMouseToStickInvertY NOTIFY mouseToStickInvertYChanged)
+    Q_PROPERTY(bool mouseToStickShowDebug READ mouseToStickShowDebug WRITE setMouseToStickShowDebug NOTIFY mouseToStickShowDebugChanged)
     Q_PROPERTY(bool keyboardEnabled READ keyboardEnabled WRITE setKeyboardEnabled NOTIFY keyboardEnabledChanged)
     Q_PROPERTY(bool dpadTouchEnabled READ dpadTouchEnabled WRITE setDpadTouchEnabled NOTIFY dpadTouchEnabledChanged)
     Q_PROPERTY(bool iDROnFECFailureEnabled READ iDROnFECFailureEnabled WRITE setIDROnFECFailureEnabled NOTIFY iDROnFECFailureEnabledChanged)
@@ -273,8 +277,16 @@ public:
     void setMouseToStickDeadzone(float deadzone);
     float mouseToStickSmoothing() const;
     void setMouseToStickSmoothing(float smoothing);
+    float mouseToStickYScale() const;
+    void setMouseToStickYScale(float scale);
+    float mouseToStickAdsScale() const;
+    void setMouseToStickAdsScale(float scale);
+    float mouseToStickCurve() const;
+    void setMouseToStickCurve(float curve);
     bool mouseToStickInvertY() const;
     void setMouseToStickInvertY(bool invert);
+    bool mouseToStickShowDebug() const;
+    void setMouseToStickShowDebug(bool show);
 
     bool buttonsByPosition() const;
     void setButtonsByPosition(bool buttonsByPosition);
@@ -694,6 +706,7 @@ public:
     Q_INVOKABLE QString stringForStreamMenuShortcut() const;
     Q_INVOKABLE QString stringForCropShortcut() const;
     Q_INVOKABLE bool applyQualityPreset(const QString &preset);
+    Q_INVOKABLE void applyMouseToStickBO3Preset();
 
 signals:
     void qualityPresetApplied(const QString &message);
@@ -781,7 +794,11 @@ signals:
     void mouseToStickSensitivityChanged();
     void mouseToStickDeadzoneChanged();
     void mouseToStickSmoothingChanged();
+    void mouseToStickYScaleChanged();
+    void mouseToStickAdsScaleChanged();
+    void mouseToStickCurveChanged();
     void mouseToStickInvertYChanged();
+    void mouseToStickShowDebugChanged();
     void keyboardEnabledChanged();
     void dpadTouchEnabledChanged();
     void dpadTouchIncrementChanged();

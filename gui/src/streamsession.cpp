@@ -962,31 +962,68 @@ void StreamSession::SetMicVolume(int volume)
 
 void StreamSession::SetMouseStickRight(int16_t x, int16_t y)
 {
-	if (mouse_stick_state.right_x == x && mouse_stick_state.right_y == y)
-		return;
-	mouse_stick_state.right_x = x;
-	mouse_stick_state.right_y = y;
-	SendFeedbackState();
+	SetMouseStickState(mouse_stick_state.left_x, mouse_stick_state.left_y,
+	                   x, y,
+	                   mouse_stick_state.l2_state, mouse_stick_state.r2_state,
+	                   mouse_stick_state.buttons);
+}
+
+void StreamSession::SetMouseStickLeft(int16_t x, int16_t y)
+{
+	SetMouseStickState(x, y,
+	                   mouse_stick_state.right_x, mouse_stick_state.right_y,
+	                   mouse_stick_state.l2_state, mouse_stick_state.r2_state,
+	                   mouse_stick_state.buttons);
 }
 
 void StreamSession::SetMouseStickTriggers(uint8_t l2, uint8_t r2)
 {
-	if (mouse_stick_state.l2_state == l2 && mouse_stick_state.r2_state == r2)
+	SetMouseStickState(mouse_stick_state.left_x, mouse_stick_state.left_y,
+	                   mouse_stick_state.right_x, mouse_stick_state.right_y,
+	                   l2, r2, mouse_stick_state.buttons);
+}
+
+void StreamSession::SetMouseStickButtons(uint32_t buttons)
+{
+	SetMouseStickState(mouse_stick_state.left_x, mouse_stick_state.left_y,
+	                   mouse_stick_state.right_x, mouse_stick_state.right_y,
+	                   mouse_stick_state.l2_state, mouse_stick_state.r2_state,
+	                   buttons);
+}
+
+void StreamSession::SetMouseStickState(int16_t left_x, int16_t left_y,
+                                       int16_t right_x, int16_t right_y,
+                                       uint8_t l2, uint8_t r2, uint32_t buttons)
+{
+	if (mouse_stick_state.left_x == left_x && mouse_stick_state.left_y == left_y &&
+	    mouse_stick_state.right_x == right_x && mouse_stick_state.right_y == right_y &&
+	    mouse_stick_state.l2_state == l2 && mouse_stick_state.r2_state == r2 &&
+	    mouse_stick_state.buttons == buttons)
 		return;
+	mouse_stick_state.left_x = left_x;
+	mouse_stick_state.left_y = left_y;
+	mouse_stick_state.right_x = right_x;
+	mouse_stick_state.right_y = right_y;
 	mouse_stick_state.l2_state = l2;
 	mouse_stick_state.r2_state = r2;
+	mouse_stick_state.buttons = buttons;
 	SendFeedbackState();
 }
 
 void StreamSession::ClearMouseStick()
 {
-	if (!mouse_stick_state.right_x && !mouse_stick_state.right_y &&
-	    !mouse_stick_state.l2_state && !mouse_stick_state.r2_state)
+	if (!mouse_stick_state.left_x && !mouse_stick_state.left_y &&
+	    !mouse_stick_state.right_x && !mouse_stick_state.right_y &&
+	    !mouse_stick_state.l2_state && !mouse_stick_state.r2_state &&
+	    !mouse_stick_state.buttons)
 		return;
+	mouse_stick_state.left_x = 0;
+	mouse_stick_state.left_y = 0;
 	mouse_stick_state.right_x = 0;
 	mouse_stick_state.right_y = 0;
 	mouse_stick_state.l2_state = 0;
 	mouse_stick_state.r2_state = 0;
+	mouse_stick_state.buttons = 0;
 	SendFeedbackState();
 }
 

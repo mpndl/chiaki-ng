@@ -761,6 +761,37 @@ Item {
         onTriggered: view.compactStatsTick++
     }
 
+    Rectangle {
+        id: aimDebugReadout
+        anchors {
+            left: parent.left
+            bottom: parent.bottom
+            leftMargin: 24
+            bottomMargin: 24
+        }
+        z: 41
+        enabled: false
+        visible: Chiaki.settings.mouseToStickShowDebug && Chiaki.session &&
+                 !(menuController.open || menuController.closing) &&
+                 !Chiaki.window.splitPickerOpen && !sessionLoading && !sessionError &&
+                 !(Chiaki.settings.audioVideoDisabled & 0x02)
+        width: aimDebugLabel.implicitWidth + 24
+        height: aimDebugLabel.implicitHeight + 16
+        radius: 8
+        color: "#cc11151b"
+        border.color: "#66ffffff"
+        border.width: 1
+
+        Label {
+            id: aimDebugLabel
+            anchors.centerIn: parent
+            color: "white"
+            font.pixelSize: 13
+            font.family: "monospace"
+            text: Chiaki.window.mouseToStickDebugText
+        }
+    }
+
     Component {
         id: streamStatsContent
         Item {
