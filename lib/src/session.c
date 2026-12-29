@@ -3,6 +3,7 @@
 #include <chiaki/audioreceiver.h>
 #include <chiaki/senkusha.h>
 #include <chiaki/session.h>
+#include <chiaki/sock.h>
 #include <chiaki/http.h>
 #include <chiaki/base64.h>
 #include <chiaki/random.h>
@@ -265,6 +266,8 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_session_init(ChiakiSession *session, Chiaki
 	session->connect_info.enable_keyboard = connect_info->enable_keyboard;
 	session->connect_info.enable_dualsense = connect_info->enable_dualsense;
 	session->connect_info.enable_idr_on_fec_failure = connect_info->enable_idr_on_fec_failure;
+	session->connect_info.adaptive_reorder_enabled = connect_info->adaptive_reorder_enabled;
+	session->connect_info.udp_qos_enabled = connect_info->udp_qos_enabled;
 
 	return CHIAKI_ERR_SUCCESS;
 
@@ -460,6 +463,8 @@ static void *session_thread_func(void *arg)
 	if(session->holepunch_session)
 	{
 		chiaki_socket_t *rudp_sock = chiaki_get_holepunch_sock(session->holepunch_session, CHIAKI_HOLEPUNCH_PORT_TYPE_CTRL);
+		if(rudp_sock && !CHIAKI_SOCKET_IS_INVALID(*rudp_sock) && session->connect_info.udp_qos_enabled)
+			chiaki_socket_apply_qos(*rudp_sock, true, session->log, "Ctrl/RUDP");
 		session->rudp = chiaki_rudp_init(rudp_sock, session->log);
 		if(!session->rudp)
 		{

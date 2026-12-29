@@ -306,6 +306,8 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->enable_keyboard = false;
 	this->enable_dualsense = true;
 	this->enable_idr_on_fec_failure = settings->GetIDROnFECFailureEnabled();
+	this->adaptive_reorder_enabled = settings->GetAdaptiveReorderEnabled();
+	this->udp_qos_enabled = settings->GetUdpQosEnabled();
 	this->rumble_haptics_intensity = settings->GetRumbleHapticsIntensity();
 	this->buttons_by_pos = settings->GetButtonsByPosition();
 	this->start_mic_unmuted = settings->GetStartMicUnmuted();
@@ -477,6 +479,8 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	chiaki_connect_info.video_profile_auto_downgrade = true;
 	chiaki_connect_info.enable_keyboard = false;
 	chiaki_connect_info.enable_idr_on_fec_failure = connect_info.enable_idr_on_fec_failure;
+	chiaki_connect_info.adaptive_reorder_enabled = connect_info.adaptive_reorder_enabled;
+	chiaki_connect_info.udp_qos_enabled = connect_info.udp_qos_enabled;
 	chiaki_connect_info.enable_dualsense = connect_info.enable_dualsense;
 	chiaki_connect_info.packet_loss_max = connect_info.packet_loss_max;
 	chiaki_connect_info.auto_regist = connect_info.auto_regist;

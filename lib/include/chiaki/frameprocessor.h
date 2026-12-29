@@ -24,7 +24,10 @@ CHIAKI_EXPORT void chiaki_stream_stats_reset(ChiakiStreamStats *stats);
 CHIAKI_EXPORT void chiaki_stream_stats_frame(ChiakiStreamStats *stats, uint64_t size);
 CHIAKI_EXPORT uint64_t chiaki_stream_stats_bitrate(ChiakiStreamStats *stats, uint64_t framerate);
 
-struct chiaki_frame_unit_t;
+struct chiaki_frame_unit_t
+{
+	size_t data_size;
+};
 typedef struct chiaki_frame_unit_t ChiakiFrameUnit;
 
 typedef struct chiaki_frame_processor_t
@@ -48,7 +51,8 @@ typedef enum chiaki_frame_flush_result_t {
 	CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_SUCCESS = 0,
 	CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FEC_SUCCESS = 1,
 	CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FEC_FAILED = 2,
-	CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FAILED = 3
+	CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FAILED = 3,
+	CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FEC_SKIPPED = 4
 } ChiakiFrameProcessorFlushResult;
 
 CHIAKI_EXPORT void chiaki_frame_processor_init(ChiakiFrameProcessor *frame_processor, ChiakiLog *log);
@@ -63,6 +67,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_frame_processor_put_unit(ChiakiFrameProcess
  * MUST NOT be used after the next call to this frame processor!
  */
 CHIAKI_EXPORT ChiakiFrameProcessorFlushResult chiaki_frame_processor_flush(ChiakiFrameProcessor *frame_processor, uint8_t **frame, size_t *frame_size);
+CHIAKI_EXPORT ChiakiFrameProcessorFlushResult chiaki_frame_processor_flush_ex(ChiakiFrameProcessor *frame_processor, uint8_t **frame, size_t *frame_size, bool skip_fec);
 
 static inline bool chiaki_frame_processor_flush_possible(ChiakiFrameProcessor *frame_processor)
 {

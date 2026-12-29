@@ -36,11 +36,6 @@ CHIAKI_EXPORT uint64_t chiaki_stream_stats_bitrate(ChiakiStreamStats *stats, uin
 
 #define UNIT_SLOTS_MAX 512
 
-struct chiaki_frame_unit_t
-{
-	size_t data_size;
-};
-
 CHIAKI_EXPORT void chiaki_frame_processor_init(ChiakiFrameProcessor *frame_processor, ChiakiLog *log)
 {
 	frame_processor->log = log;
@@ -270,7 +265,7 @@ static ChiakiErrorCode chiaki_frame_processor_fec(ChiakiFrameProcessor *frame_pr
 	return err;
 }
 
-CHIAKI_EXPORT ChiakiFrameProcessorFlushResult chiaki_frame_processor_flush(ChiakiFrameProcessor *frame_processor, uint8_t **frame, size_t *frame_size)
+CHIAKI_EXPORT ChiakiFrameProcessorFlushResult chiaki_frame_processor_flush_ex(ChiakiFrameProcessor *frame_processor, uint8_t **frame, size_t *frame_size, bool skip_fec)
 {
 	if(frame_processor->units_source_expected == 0 || frame_processor->flushed)
 		return CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FAILED;
@@ -282,6 +277,16 @@ CHIAKI_EXPORT ChiakiFrameProcessorFlushResult chiaki_frame_processor_flush(Chiak
 	ChiakiFrameProcessorFlushResult result = CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_SUCCESS;
 	if(frame_processor->units_source_received < frame_processor->units_source_expected)
 	{
+		if(skip_fec)
+		{
+			CHIAKI_LOGD(frame_processor->log,
+				"Frame Processor skipping FEC while waiting for IDR (%u+%u / %u+%u units)",
+				frame_processor->units_source_received, frame_processor->units_fec_received,
+				frame_processor->units_source_expected, frame_processor->units_fec_expected);
+			*frame = frame_processor->frame_buf;
+			*frame_size = 0;
+			return CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FEC_SKIPPED;
+		}
 		ChiakiErrorCode err = chiaki_frame_processor_fec(frame_processor);
 		if(err == CHIAKI_ERR_SUCCESS)
 			result = CHIAKI_FRAME_PROCESSOR_FLUSH_RESULT_FEC_SUCCESS;
@@ -315,4 +320,9 @@ CHIAKI_EXPORT ChiakiFrameProcessorFlushResult chiaki_frame_processor_flush(Chiak
 	*frame = frame_processor->frame_buf;
 	*frame_size = cur;
 	return result;
+}
+
+CHIAKI_EXPORT ChiakiFrameProcessorFlushResult chiaki_frame_processor_flush(ChiakiFrameProcessor *frame_processor, uint8_t **frame, size_t *frame_size)
+{
+	return chiaki_frame_processor_flush_ex(frame_processor, frame, frame_size, false);
 }

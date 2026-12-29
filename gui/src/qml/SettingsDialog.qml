@@ -1963,21 +1963,6 @@ DialogView {
 
                         Label {
                             Layout.alignment: Qt.AlignRight
-                            text: qsTr("Request IDR Frame on FEC Failure")
-                        }
-
-                        C.CheckBox {
-                            checked: Chiaki.settings.iDROnFECFailureEnabled
-                            onToggled: Chiaki.settings.iDROnFECFailureEnabled = !Chiaki.settings.iDROnFECFailureEnabled
-                        }
-
-                        Label {
-                            Layout.alignment: Qt.AlignRight
-                            text: qsTr("(Unchecked)")
-                        }
-
-                        Label {
-                            Layout.alignment: Qt.AlignRight
                             text: qsTr("Show Stream Stats During Gameplay")
                         }
 
@@ -3578,7 +3563,6 @@ DialogView {
                             stepSize: 1
                             value: Chiaki.settings.portGuessSocketCount
                             onMoved: Chiaki.settings.portGuessSocketCount = value
-                            lastInFocusChain: true
 
                             Label {
                                 anchors {
@@ -3594,6 +3578,52 @@ DialogView {
                             Layout.alignment: Qt.AlignRight
                             text: qsTr("(250)")
                             Layout.leftMargin: 100
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("Fast IDR Frame Recovery on FEC Failure:")
+                        }
+
+                        C.CheckBox {
+                            checked: Chiaki.settings.iDROnFECFailureEnabled
+                            onToggled: Chiaki.settings.iDROnFECFailureEnabled = checked
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("(Checked by default)")
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("Adaptive AV Reorder Patience (Wi-Fi Jitter):")
+                        }
+
+                        C.CheckBox {
+                            checked: Chiaki.settings.adaptiveReorderEnabled
+                            onToggled: Chiaki.settings.adaptiveReorderEnabled = checked
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("(Checked; 16–32 ms)")
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("UDP QoS Tagging (DSCP EF / Priority 6):")
+                        }
+
+                        C.CheckBox {
+                            lastInFocusChain: true
+                            checked: Chiaki.settings.udpQosEnabled
+                            onToggled: Chiaki.settings.udpQosEnabled = checked
+                        }
+
+                        Label {
+                            Layout.alignment: Qt.AlignRight
+                            text: qsTr("(Checked; non-fatal)")
                         }
                     }
                 }

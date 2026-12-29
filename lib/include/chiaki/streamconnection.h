@@ -78,6 +78,11 @@ typedef struct chiaki_stream_connection_t
 	bool remote_disconnected;
 	char *remote_disconnect_reason;
 
+	bool corrupt_frame_last_valid;
+	ChiakiSeqNum16 corrupt_frame_last_start;
+	ChiakiSeqNum16 corrupt_frame_last_end;
+	uint64_t corrupt_frame_last_report_ms;
+
 	double measured_bitrate;
 } ChiakiStreamConnection;
 

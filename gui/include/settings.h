@@ -318,8 +318,14 @@ class Settings : public QObject
 		bool GetFullscreenDoubleClickEnabled() const	   { return settings.value("settings/fullscreen_doubleclick", false).toBool(); }
 		void SetFullscreenDoubleClickEnabled(bool enabled) { settings.setValue("settings/fullscreen_doubleclick", enabled); }
 
-		bool GetIDROnFECFailureEnabled() const	   { return settings.value("settings/idr_on_fec_failure", false).toBool(); }
+		bool GetIDROnFECFailureEnabled() const	   { return settings.value("settings/idr_on_fec_failure", true).toBool(); }
 		void SetIDROnFECFailureEnabled(bool enabled) { settings.setValue("settings/idr_on_fec_failure", enabled); }
+
+		bool GetAdaptiveReorderEnabled() const     { return settings.value("settings/adaptive_reorder_enabled", true).toBool(); }
+		void SetAdaptiveReorderEnabled(bool enabled) { settings.setValue("settings/adaptive_reorder_enabled", enabled); }
+
+		bool GetUdpQosEnabled() const              { return settings.value("settings/udp_qos_enabled", true).toBool(); }
+		void SetUdpQosEnabled(bool enabled)        { settings.setValue("settings/udp_qos_enabled", enabled); }
 
 		float GetHapticOverride() const 			{ return settings.value("settings/haptic_override", 1.0).toFloat(); }
 		void SetHapticOverride(float override)	{ settings.setValue("settings/haptic_override", override); }

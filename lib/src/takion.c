@@ -5,6 +5,7 @@
 #include <chiaki/congestioncontrol.h>
 #include <chiaki/random.h>
 #include <chiaki/gkcrypt.h>
+#include <chiaki/sock.h>
 #include <chiaki/time.h>
 
 #include <fcntl.h>
@@ -33,6 +34,7 @@
 #include <netinet/in.h>
 #include <netinet/ip.h>
 #include <sys/socket.h>
+#include <sys/ioctl.h>
 #endif
 
 
@@ -45,6 +47,16 @@
 #define TAKION_REORDER_QUEUE_SIZE_EXP 4 // => 16 entries
 #define TAKION_AV_VIDEO_REORDER_QUEUE_SIZE_EXP 6 // => 64 entries
 #define TAKION_AV_REORDER_TIMEOUT_US 16000 // ~1 frame at 60fps
+#define TAKION_AV_REORDER_TIMEOUT_MAX_US 32000 // bounded to 2 frames at 60fps
+#define TAKION_AV_REORDER_ADAPT_STEP_US 4000
+#define TAKION_AV_REORDER_JITTER_TRIGGER_US 6000
+#define TAKION_AV_REORDER_JITTER_HOLD_US 3000000
+
+#define TAKION_RCVBUF_TARGET 1048576
+#define TAKION_RCVBUF_MIN 4096
+
+#define TAKION_BACKLOG_PRESSURE_TRIGGER_US 250000
+#define TAKION_BACKLOG_PRESSURE_RELEASE_US 500000
 
 #define TAKION_POSTPONE_PACKETS_SIZE 32
 
@@ -174,6 +186,11 @@ typedef struct chiaki_takion_postponed_packet_t
 } ChiakiTakionPostponedPacket;
 
 static void *takion_thread_func(void *user);
+static void takion_configure_rcvbuf(ChiakiTakion *takion);
+static bool takion_socket_has_queued_data(ChiakiTakion *takion);
+static void takion_set_latency_pressure(ChiakiTakion *takion, bool active);
+static int64_t takion_av_reorder_timeout_current(ChiakiTakion *takion, int64_t now_us);
+static void takion_av_reorder_note_jitter(ChiakiTakion *takion, int64_t now_us, const char *reason);
 static void takion_handle_packet(ChiakiTakion *takion, uint8_t *buf, size_t buf_size);
 static ChiakiErrorCode takion_handle_packet_mac(ChiakiTakion *takion, uint8_t base_type, uint8_t *buf, size_t buf_size);
 static void takion_handle_packet_message(ChiakiTakion *takion, uint8_t *buf, size_t buf_size);
@@ -197,6 +214,9 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_connect(ChiakiTakion *takion, Chiaki
 	takion->close_socket = info->close_socket;
 	takion->version = info->protocol_version;
 	takion->disable_audio_video = info->disable_audio_video;
+	takion->adaptive_reorder_enabled = info->adaptive_reorder_enabled;
+	takion->av_reorder_timeout_us = TAKION_AV_REORDER_TIMEOUT_US;
+	takion->av_reorder_jitter_until_us = 0;
 
 	switch(takion->version)
 	{
@@ -236,6 +256,11 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_connect(ChiakiTakion *takion, Chiaki
 	if(ret != CHIAKI_ERR_SUCCESS)
 		goto error_seq_num_local_mutex;
 
+	takion->latency_pressure_active = false;
+	ret = chiaki_mutex_init(&takion->latency_pressure_mutex, false);
+	if(ret != CHIAKI_ERR_SUCCESS)
+		goto error_send_buffer_active_mutex;
+
 	takion->enable_crypt = info->enable_crypt;
 	takion->postponed_packets = NULL;
 	takion->postponed_packets_size = 0;
@@ -249,7 +274,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_connect(ChiakiTakion *takion, Chiaki
 	if(err != CHIAKI_ERR_SUCCESS)
 	{
 		CHIAKI_LOGE(takion->log, "Takion failed to create stop pipe");
-		goto error_send_buffer_active_mutex;
+		goto error_latency_pressure_mutex;
 	}
 
 	if(sock)
@@ -261,14 +286,8 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_connect(ChiakiTakion *takion, Chiaki
 			CHIAKI_LOGE(takion->log, "Takion had problem reading extra messages from socket using PSN Connection with error: " CHIAKI_SOCKET_ERROR_FMT, CHIAKI_SOCKET_ERROR_VALUE);
 			goto error_sock;
 		}
-		const int rcvbuf_val = takion->a_rwnd;
-		int r = setsockopt(takion->sock, SOL_SOCKET, SO_RCVBUF, (const CHIAKI_SOCKET_BUF_TYPE)&rcvbuf_val, sizeof(rcvbuf_val));
-		if(r < 0)
-		{
-			CHIAKI_LOGE(takion->log, "Takion failed to setsockopt SO_RCVBUF: " CHIAKI_SOCKET_ERROR_FMT, CHIAKI_SOCKET_ERROR_VALUE);
-			ret = CHIAKI_ERR_NETWORK;
-			goto error_sock;
-		}
+		takion_configure_rcvbuf(takion);
+		int r = 0;
 
 #if defined(__APPLE__) && TARGET_OS_OSX
 		SInt32 majorVersion;
@@ -349,14 +368,8 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_connect(ChiakiTakion *takion, Chiaki
 			ret = CHIAKI_ERR_NETWORK;
 			goto error_pipe;
 		}
-		const int rcvbuf_val = takion->a_rwnd;
-		int r = setsockopt(takion->sock, SOL_SOCKET, SO_RCVBUF, (const CHIAKI_SOCKET_BUF_TYPE)&rcvbuf_val, sizeof(rcvbuf_val));
-		if(r < 0)
-		{
-			CHIAKI_LOGE(takion->log, "Takion failed to setsockopt SO_RCVBUF: " CHIAKI_SOCKET_ERROR_FMT, CHIAKI_SOCKET_ERROR_VALUE);
-			ret = CHIAKI_ERR_NETWORK;
-			goto error_sock;
-		}
+		takion_configure_rcvbuf(takion);
+		int r = 0;
 		if(info->ip_dontfrag)
 		{
 #if defined(__APPLE__) && TARGET_OS_OSX
@@ -441,6 +454,9 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_connect(ChiakiTakion *takion, Chiaki
 		}
 	}
 
+	if(info->udp_qos_enabled)
+		chiaki_socket_apply_qos(takion->sock, true, takion->log, "Takion");
+
 	err = chiaki_thread_create(&takion->thread, takion_thread_func, takion);
 
 	chiaki_thread_set_name(&takion->thread, "Chiaki Takion");
@@ -455,6 +471,8 @@ error_sock:
 	}
 error_pipe:
 	chiaki_stop_pipe_fini(&takion->stop_pipe);
+error_latency_pressure_mutex:
+	chiaki_mutex_fini(&takion->latency_pressure_mutex);
 error_send_buffer_active_mutex:
 	chiaki_mutex_fini(&takion->send_buffer_active_mutex);
 error_seq_num_local_mutex:
@@ -469,9 +487,80 @@ CHIAKI_EXPORT void chiaki_takion_close(ChiakiTakion *takion)
 	chiaki_stop_pipe_stop(&takion->stop_pipe);
 	chiaki_thread_join(&takion->thread, NULL);
 	chiaki_stop_pipe_fini(&takion->stop_pipe);
+	chiaki_mutex_fini(&takion->latency_pressure_mutex);
 	chiaki_mutex_fini(&takion->send_buffer_active_mutex);
 	chiaki_mutex_fini(&takion->seq_num_local_mutex);
 	chiaki_mutex_fini(&takion->gkcrypt_local_mutex);
+}
+
+CHIAKI_EXPORT bool chiaki_takion_latency_pressure_active(ChiakiTakion *takion)
+{
+	if(!takion)
+		return false;
+	bool active;
+	chiaki_mutex_lock(&takion->latency_pressure_mutex);
+	active = takion->latency_pressure_active;
+	chiaki_mutex_unlock(&takion->latency_pressure_mutex);
+	return active;
+}
+
+static void takion_configure_rcvbuf(ChiakiTakion *takion)
+{
+	int requested = TAKION_RCVBUF_TARGET;
+	while(requested >= TAKION_RCVBUF_MIN)
+	{
+		int r = setsockopt(takion->sock, SOL_SOCKET, SO_RCVBUF,
+				(const CHIAKI_SOCKET_BUF_TYPE)&requested, sizeof(requested));
+		if(r == 0)
+		{
+			int accepted = requested;
+#ifdef _WIN32
+			int accepted_len = sizeof(accepted);
+#else
+			socklen_t accepted_len = sizeof(accepted);
+#endif
+			if(getsockopt(takion->sock, SOL_SOCKET, SO_RCVBUF,
+					(CHIAKI_SOCKET_BUF_TYPE)&accepted, &accepted_len) != 0)
+				accepted = requested;
+			CHIAKI_LOGI(takion->log, "Takion SO_RCVBUF accepted %d bytes (requested %d)", accepted, requested);
+			return;
+		}
+		CHIAKI_LOGW(takion->log, "Takion failed to setsockopt SO_RCVBUF %d bytes: " CHIAKI_SOCKET_ERROR_FMT "; halving",
+			requested, CHIAKI_SOCKET_ERROR_VALUE);
+		requested /= 2;
+	}
+	CHIAKI_LOGW(takion->log, "Takion could not set SO_RCVBUF; continuing with kernel default");
+}
+
+static void takion_set_latency_pressure(ChiakiTakion *takion, bool active)
+{
+	chiaki_mutex_lock(&takion->latency_pressure_mutex);
+	if(takion->latency_pressure_active == active)
+	{
+		chiaki_mutex_unlock(&takion->latency_pressure_mutex);
+		return;
+	}
+	takion->latency_pressure_active = active;
+	chiaki_mutex_unlock(&takion->latency_pressure_mutex);
+	if(active)
+		CHIAKI_LOGW(takion->log, "Takion receive backlog persisted for %llu ms; applying temporary loss reporting pressure",
+			(unsigned long long)(TAKION_BACKLOG_PRESSURE_TRIGGER_US / 1000));
+	else
+		CHIAKI_LOGI(takion->log, "Takion receive backlog cleared; restoring normal loss reporting");
+}
+
+static bool takion_socket_has_queued_data(ChiakiTakion *takion)
+{
+#ifdef _WIN32
+	u_long available = 0;
+	return ioctlsocket(takion->sock, FIONREAD, &available) == 0 && available > 0;
+#elif defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
+	int available = 0;
+	return ioctl(takion->sock, FIONREAD, &available) == 0 && available > 0;
+#else
+	(void)takion;
+	return false;
+#endif
 }
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_crypt_advance_key_pos(ChiakiTakion *takion, size_t data_size, uint64_t *key_pos)
@@ -975,6 +1064,44 @@ static void takion_av_drop(uint64_t seq_num, void *elem_user, void *cb_user)
  * If the head packet is missing, wait up to TAKION_AV_REORDER_TIMEOUT_US before
  * skipping it, then retry. This handles WiFi jitter without stalling on lost packets.
  */
+static int64_t takion_av_reorder_timeout_current(ChiakiTakion *takion, int64_t now_us)
+{
+	if(!takion->adaptive_reorder_enabled)
+		return TAKION_AV_REORDER_TIMEOUT_US;
+	if(takion->av_reorder_timeout_us < TAKION_AV_REORDER_TIMEOUT_US)
+		takion->av_reorder_timeout_us = TAKION_AV_REORDER_TIMEOUT_US;
+	if(takion->av_reorder_jitter_until_us != 0 && now_us >= takion->av_reorder_jitter_until_us)
+	{
+		takion->av_reorder_jitter_until_us = 0;
+		if(takion->av_reorder_timeout_us != TAKION_AV_REORDER_TIMEOUT_US)
+		{
+			takion->av_reorder_timeout_us = TAKION_AV_REORDER_TIMEOUT_US;
+			CHIAKI_LOGI(takion->log, "Takion AV reorder patience returned to %llu ms baseline",
+				(unsigned long long)(TAKION_AV_REORDER_TIMEOUT_US / 1000));
+		}
+	}
+	return takion->av_reorder_timeout_us;
+}
+
+static void takion_av_reorder_note_jitter(ChiakiTakion *takion, int64_t now_us, const char *reason)
+{
+	if(!takion->adaptive_reorder_enabled)
+		return;
+	int64_t current = takion->av_reorder_timeout_us;
+	if(current < TAKION_AV_REORDER_TIMEOUT_US)
+		current = TAKION_AV_REORDER_TIMEOUT_US;
+	int64_t next = current + TAKION_AV_REORDER_ADAPT_STEP_US;
+	if(next > TAKION_AV_REORDER_TIMEOUT_MAX_US)
+		next = TAKION_AV_REORDER_TIMEOUT_MAX_US;
+	takion->av_reorder_jitter_until_us = now_us + TAKION_AV_REORDER_JITTER_HOLD_US;
+	if(next > current)
+	{
+		takion->av_reorder_timeout_us = next;
+		CHIAKI_LOGI(takion->log, "Takion AV reorder patience increased to %llu ms (%s)",
+			(unsigned long long)(next / 1000), reason);
+	}
+}
+
 static void takion_av_queue_flush_with_timeout(ChiakiTakion *takion, ChiakiReorderQueue *queue,
 		int64_t *head_wait_start_us, uint64_t *head_wait_seq_num)
 {
@@ -1002,7 +1129,11 @@ static void takion_av_queue_flush_with_timeout(ChiakiTakion *takion, ChiakiReord
 		}
 
 		if(made_progress)
+		{
+			if(*head_wait_start_us != 0 && now - *head_wait_start_us >= TAKION_AV_REORDER_JITTER_TRIGGER_US)
+				takion_av_reorder_note_jitter(takion, now, "late packet recovered");
 			*head_wait_start_us = 0;
+		}
 
 		if(chiaki_reorder_queue_count(queue) == 0)
 			break;
@@ -1032,7 +1163,8 @@ static void takion_av_queue_flush_with_timeout(ChiakiTakion *takion, ChiakiReord
 			break;
 		}
 
-		if(now - *head_wait_start_us <= TAKION_AV_REORDER_TIMEOUT_US)
+		int64_t reorder_timeout_us = takion_av_reorder_timeout_current(takion, now);
+		if(now - *head_wait_start_us <= reorder_timeout_us)
 			break;
 
 		// Timeout exceeded: skip directly to the first buffered packet so startup
@@ -1049,9 +1181,11 @@ static void takion_av_queue_flush_with_timeout(ChiakiTakion *takion, ChiakiReord
 		if(skipped >= queue->count)
 			break;
 
-		CHIAKI_LOGD(takion->log, "Takion AV reorder timeout: skipping %llu missing packet(s) before %#llx",
+		takion_av_reorder_note_jitter(takion, now, "missing packet skipped");
+		CHIAKI_LOGD(takion->log, "Takion AV reorder timeout: skipping %llu missing packet(s) before %#llx (patience %llu ms)",
 			(unsigned long long)skipped,
-			(unsigned long long)queue->seq_num_add(queue->begin, skipped));
+			(unsigned long long)queue->seq_num_add(queue->begin, skipped),
+			(unsigned long long)(reorder_timeout_us / 1000));
 		queue->begin = queue->seq_num_add(queue->begin, skipped);
 		queue->count -= skipped;
 		*head_wait_start_us = 0;
@@ -1075,6 +1209,7 @@ static uint64_t takion_av_queues_next_timeout_ms(ChiakiTakion *takion)
 	int64_t *head_waits[] = {
 		&takion->video_queue_head_wait_start_us,
 	};
+	int64_t reorder_timeout_us = takion_av_reorder_timeout_current(takion, now);
 
 	for(size_t i=0; i<sizeof(head_waits) / sizeof(head_waits[0]); i++)
 	{
@@ -1082,7 +1217,7 @@ static uint64_t takion_av_queues_next_timeout_ms(ChiakiTakion *takion)
 		if(head_wait_start_us == 0)
 			continue;
 
-		int64_t remaining_us = TAKION_AV_REORDER_TIMEOUT_US - (now - head_wait_start_us);
+		int64_t remaining_us = reorder_timeout_us - (now - head_wait_start_us);
 		if(remaining_us <= 0)
 			return 0;
 
@@ -1128,6 +1263,9 @@ static void *takion_thread_func(void *user)
 	}
 
 	bool crypt_available = takion->gkcrypt_remote ? true : false;
+	bool latency_pressure = false;
+	int64_t backlog_since_us = 0;
+	int64_t empty_since_us = 0;
 
 	while(true)
 	{
@@ -1191,6 +1329,32 @@ static void *takion_thread_func(void *user)
 				continue;
 			}
 			break;
+		}
+		const int64_t now_us = chiaki_time_now_monotonic_us();
+		if(takion_socket_has_queued_data(takion))
+		{
+			if(backlog_since_us == 0)
+				backlog_since_us = now_us;
+			empty_since_us = 0;
+			if(!latency_pressure && now_us - backlog_since_us >= TAKION_BACKLOG_PRESSURE_TRIGGER_US)
+			{
+				latency_pressure = true;
+				takion_set_latency_pressure(takion, true);
+			}
+		}
+		else
+		{
+			backlog_since_us = 0;
+			if(latency_pressure)
+			{
+				if(empty_since_us == 0)
+					empty_since_us = now_us;
+				if(now_us - empty_since_us >= TAKION_BACKLOG_PRESSURE_RELEASE_US)
+				{
+					latency_pressure = false;
+					takion_set_latency_pressure(takion, false);
+				}
+			}
 		}
 		uint8_t *resized_buf = realloc(buf, received_size);
 		if(!resized_buf)

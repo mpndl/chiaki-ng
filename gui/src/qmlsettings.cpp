@@ -365,6 +365,28 @@ void QmlSettings::setIDROnFECFailureEnabled(bool enabled)
     emit iDROnFECFailureEnabledChanged();
 }
 
+bool QmlSettings::adaptiveReorderEnabled() const
+{
+    return settings->GetAdaptiveReorderEnabled();
+}
+
+void QmlSettings::setAdaptiveReorderEnabled(bool enabled)
+{
+    settings->SetAdaptiveReorderEnabled(enabled);
+    emit adaptiveReorderEnabledChanged();
+}
+
+bool QmlSettings::udpQosEnabled() const
+{
+    return settings->GetUdpQosEnabled();
+}
+
+void QmlSettings::setUdpQosEnabled(bool enabled)
+{
+    settings->SetUdpQosEnabled(enabled);
+    emit udpQosEnabledChanged();
+}
+
 #ifdef CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
 bool QmlSettings::steamDeckHaptics() const
 {
@@ -2380,6 +2402,8 @@ void QmlSettings::refreshAllKeys()
     emit keyboardEnabledChanged();
     emit dpadTouchEnabledChanged();
     emit iDROnFECFailureEnabledChanged();
+    emit adaptiveReorderEnabledChanged();
+    emit udpQosEnabledChanged();
     emit dpadTouchIncrementChanged();
     emit dpadTouchShortcut1Changed();
     emit dpadTouchShortcut2Changed();

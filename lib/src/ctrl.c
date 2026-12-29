@@ -4,6 +4,7 @@
 #include <chiaki/session.h>
 #include <chiaki/base64.h>
 #include <chiaki/http.h>
+#include <chiaki/sock.h>
 #include <chiaki/time.h>
 
 #include "utils.h"
@@ -412,6 +413,8 @@ static ChiakiErrorCode ctrl_connect_tcp(ChiakiCtrl *ctrl)
 	}
 
 	CHIAKI_LOGI(session->log, "Ctrl connected to %s:%d", session->connect_info.hostname, SESSION_CTRL_PORT);
+	if(session->connect_info.udp_qos_enabled)
+		chiaki_socket_apply_qos(sock, true, session->log, "Ctrl");
 	ctrl->sock = sock;
 	return CHIAKI_ERR_SUCCESS;
 }

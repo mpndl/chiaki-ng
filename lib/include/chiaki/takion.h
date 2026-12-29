@@ -117,6 +117,8 @@ typedef struct chiaki_takion_connect_info_t
 	bool enable_dualsense;
 	uint8_t protocol_version;
 	bool close_socket; // close socket when finishing takion
+	bool adaptive_reorder_enabled;
+	bool udp_qos_enabled;
 } ChiakiTakionConnectInfo;
 
 
@@ -187,11 +189,19 @@ typedef struct chiaki_takion_t
 	ChiakiKeyState key_state;
 
 	bool enable_dualsense;
+
+	bool adaptive_reorder_enabled;
+	int64_t av_reorder_timeout_us;
+	int64_t av_reorder_jitter_until_us;
+
+	ChiakiMutex latency_pressure_mutex;
+	bool latency_pressure_active;
 } ChiakiTakion;
 
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_takion_connect(ChiakiTakion *takion, ChiakiTakionConnectInfo *info, chiaki_socket_t *sock);
 CHIAKI_EXPORT void chiaki_takion_close(ChiakiTakion *takion);
+CHIAKI_EXPORT bool chiaki_takion_latency_pressure_active(ChiakiTakion *takion);
 
 /**
  * Must be called from within the Takion thread, i.e. inside the callback!

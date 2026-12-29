@@ -4,6 +4,7 @@
 #define CHIAKI_SOCK_H
 
 #include "common.h"
+#include "log.h"
 
 #include <stdbool.h>
 
@@ -35,6 +36,12 @@ typedef int chiaki_socket_t;
 #endif
 
 CHIAKI_EXPORT ChiakiErrorCode chiaki_socket_set_nonblock(chiaki_socket_t sock, bool nonblock);
+
+/**
+ * Apply best-effort Linux UDP/TCP QoS markings (DSCP EF / SO_PRIORITY 6).
+ * Failures are logged as warnings and never fail the session.
+ */
+CHIAKI_EXPORT void chiaki_socket_apply_qos(chiaki_socket_t sock, bool enabled, ChiakiLog *log, const char *label);
 
 #ifdef __cplusplus
 }

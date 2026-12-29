@@ -102,6 +102,8 @@ class SdeckHapticsWorker;
 		RumbleHapticsIntensity rumble_haptics_intensity;
 		bool buttons_by_pos;
 		bool enable_idr_on_fec_failure;
+		bool adaptive_reorder_enabled;
+		bool udp_qos_enabled;
 		bool start_mic_unmuted;
 		bool skip_upnp;
 		bool port_guessing_enabled;

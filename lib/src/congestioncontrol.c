@@ -3,6 +3,7 @@
 #include <chiaki/congestioncontrol.h>
 
 #define CONGESTION_CONTROL_INTERVAL_MS 200
+#define CONGESTION_CONTROL_LATENCY_PRESSURE_LOSS 0.02
 
 static void *congestion_control_thread_func(void *user)
 {
@@ -25,6 +26,30 @@ static void *congestion_control_thread_func(void *user)
 		ChiakiTakionCongestionPacket packet = { 0 };
 		uint64_t total = received + lost;
 		control->packet_loss = total > 0 ? (double)lost / total : 0;
+		if(control->takion && chiaki_takion_latency_pressure_active(control->takion) && control->packet_loss_max > 0.0)
+		{
+			const double floor_loss = control->packet_loss_max < CONGESTION_CONTROL_LATENCY_PRESSURE_LOSS
+				? control->packet_loss_max
+				: CONGESTION_CONTROL_LATENCY_PRESSURE_LOSS;
+			if(total > 0 && control->packet_loss < floor_loss)
+			{
+				const double boosted_lost_f = (double)total * floor_loss;
+				uint64_t boosted_lost = (uint64_t)boosted_lost_f;
+				if((double)boosted_lost < boosted_lost_f)
+					boosted_lost++;
+				if(boosted_lost > total)
+					boosted_lost = total;
+				if(boosted_lost > lost)
+				{
+					lost = boosted_lost;
+					received = total - lost;
+					control->packet_loss = (double)lost / (double)total;
+					CHIAKI_LOGV(control->takion->log,
+						"Congestion Control applying latency pressure: reported loss %.1f%% (floor %.1f%%)",
+						control->packet_loss * 100.0, floor_loss * 100.0);
+				}
+			}
+		}
 		if(control->packet_loss > control->packet_loss_max)
 		{
 			CHIAKI_LOGD(control->takion->log, "Clamping reported packet loss: measured=%.1f%% reported_max=%.1f%%",

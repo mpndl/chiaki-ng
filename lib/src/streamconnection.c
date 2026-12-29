@@ -8,6 +8,7 @@
 #include <chiaki/base64.h>
 #include <chiaki/audio.h>
 #include <chiaki/video.h>
+#include <chiaki/time.h>
 
 #include <string.h>
 #include <inttypes.h>
@@ -105,6 +106,10 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_init(ChiakiStreamConnecti
 	stream_connection->local_disconnected = false;
 	stream_connection->remote_disconnected = false;
 	stream_connection->remote_disconnect_reason = NULL;
+	stream_connection->corrupt_frame_last_valid = false;
+	stream_connection->corrupt_frame_last_start = 0;
+	stream_connection->corrupt_frame_last_end = 0;
+	stream_connection->corrupt_frame_last_report_ms = 0;
 
 	return CHIAKI_ERR_SUCCESS;
 
@@ -172,6 +177,8 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_run(ChiakiStreamConnectio
 
 	takion_info.cb = stream_connection_takion_cb;
 	takion_info.cb_user = stream_connection;
+	takion_info.adaptive_reorder_enabled = session->connect_info.adaptive_reorder_enabled;
+	takion_info.udp_qos_enabled = session->connect_info.udp_qos_enabled;
 
 	err = chiaki_mutex_lock(&stream_connection->state_mutex);
 	assert(err == CHIAKI_ERR_SUCCESS);
@@ -214,6 +221,7 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_stream_connection_run(ChiakiStreamConnectio
 	stream_connection->state_finished = false;
 	stream_connection->state_failed = false;
 	stream_connection->local_disconnected = false;
+	stream_connection->corrupt_frame_last_valid = false;
 	err = chiaki_takion_connect(&stream_connection->takion, &takion_info, socket);
 
 	if(err != CHIAKI_ERR_SUCCESS)
@@ -1304,6 +1312,18 @@ static ChiakiErrorCode stream_connection_send_heartbeat(ChiakiStreamConnection *
 
 CHIAKI_EXPORT ChiakiErrorCode stream_connection_send_corrupt_frame(ChiakiStreamConnection *stream_connection, ChiakiSeqNum16 start, ChiakiSeqNum16 end)
 {
+	const uint64_t now_ms = chiaki_time_now_monotonic_ms();
+	if(stream_connection->corrupt_frame_last_valid
+		&& stream_connection->corrupt_frame_last_start == start
+		&& stream_connection->corrupt_frame_last_end == end
+		&& now_ms >= stream_connection->corrupt_frame_last_report_ms
+		&& now_ms - stream_connection->corrupt_frame_last_report_ms < 100)
+	{
+		CHIAKI_LOGD(stream_connection->log, "StreamConnection coalescing duplicate corrupt frame report from %u to %u",
+			(unsigned int)start, (unsigned int)end);
+		return CHIAKI_ERR_SUCCESS;
+	}
+
 	tkproto_TakionMessage msg = { 0 };
 	msg.type = tkproto_TakionMessage_PayloadType_CORRUPTFRAME;
 	msg.has_corrupt_payload = true;
@@ -1316,12 +1336,20 @@ CHIAKI_EXPORT ChiakiErrorCode stream_connection_send_corrupt_frame(ChiakiStreamC
 	bool pbr = pb_encode(&stream, tkproto_TakionMessage_fields, &msg);
 	if(!pbr)
 	{
-		CHIAKI_LOGE(stream_connection->log, "StreamConnection heartbeat protobuf encoding failed");
+		CHIAKI_LOGE(stream_connection->log, "StreamConnection corrupt frame protobuf encoding failed");
 		return CHIAKI_ERR_UNKNOWN;
 	}
 
 	CHIAKI_LOGW(stream_connection->log, "StreamConnection reporting corrupt frame(s) from %u to %u", (unsigned int)start, (unsigned int)end);
-	return chiaki_takion_send_message_data(&stream_connection->takion, 1, 2, buf, stream.bytes_written, NULL);
+	ChiakiErrorCode err = chiaki_takion_send_message_data(&stream_connection->takion, 1, 2, buf, stream.bytes_written, NULL);
+	if(err == CHIAKI_ERR_SUCCESS)
+	{
+		stream_connection->corrupt_frame_last_valid = true;
+		stream_connection->corrupt_frame_last_start = start;
+		stream_connection->corrupt_frame_last_end = end;
+		stream_connection->corrupt_frame_last_report_ms = now_ms;
+	}
+	return err;
 }
 
 CHIAKI_EXPORT ChiakiErrorCode stream_connection_send_idr_request(ChiakiStreamConnection *stream_connection)
