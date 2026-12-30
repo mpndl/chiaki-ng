@@ -639,7 +639,7 @@ bool QmlSettings::homePresetActive() const
     return settings &&
         settings->GetResolutionLocalPS5() == CHIAKI_VIDEO_RESOLUTION_PRESET_1080p &&
         settings->GetFPSLocalPS5() == CHIAKI_VIDEO_FPS_PRESET_60 &&
-        settings->GetBitrateLocalPS5() == 50000u &&
+        settings->GetBitrateLocalPS5() == 100000u &&
         settings->GetCodecLocalPS5() == CHIAKI_CODEC_H265;
 }
 
@@ -2234,7 +2234,7 @@ bool QmlSettings::applyQualityPreset(const QString &preset)
         emit fpsLocalPS5Changed();
         settings->SetCodecLocalPS5(CHIAKI_CODEC_H265);
         emit codecLocalPS5Changed();
-        settings->SetBitrateLocalPS5(50000);
+        settings->SetBitrateLocalPS5(100000);
         emit bitrateLocalPS5Changed();
     } else {
         // Remote-only presets never overwrite the Local profile.
@@ -2260,7 +2260,7 @@ bool QmlSettings::applyQualityPreset(const QString &preset)
     emit qualityPresetStateChanged();
 
     const QString message = home
-        ? tr("Home (Local) active: 1080p60 · 50 Mbps · H.265")
+        ? tr("Home (Local) active: 1080p60 · 100 Mbps · H.265")
         : (remote_balanced
                ? tr("Remote Balanced (Remote) active: 1080p60 · 20 Mbps · H.265")
                : (high_remote

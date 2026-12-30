@@ -1219,7 +1219,7 @@ DialogView {
                                     Layout.preferredWidth: 230
                                     Layout.preferredHeight: 72
                                     title: qsTr("Home (Local)")
-                                    specText: qsTr("1080p60 · 50 Mbps · H.265")
+                                    specText: qsTr("1080p60 · 100 Mbps · H.265")
                                     active: Chiaki.settings.homePresetActive
                                     onClicked: Chiaki.settings.applyQualityPreset("home")
                                 }
