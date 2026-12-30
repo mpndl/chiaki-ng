@@ -634,6 +634,76 @@ void QmlSettings::setCodecRemotePS5(int codec)
     emit qualityPresetStateChanged();
 }
 
+static QString ps5ProfileSummary(ChiakiVideoResolutionPreset resolution,
+                                 ChiakiVideoFPSPreset fps,
+                                 unsigned int bitrate,
+                                 ChiakiCodec codec)
+{
+    int resolution_height = 0;
+    int fallback_bitrate_kbps = 0;
+    switch (resolution) {
+    case CHIAKI_VIDEO_RESOLUTION_PRESET_360p:
+        resolution_height = 360;
+        fallback_bitrate_kbps = 2;
+        break;
+    case CHIAKI_VIDEO_RESOLUTION_PRESET_540p:
+        resolution_height = 540;
+        fallback_bitrate_kbps = 6;
+        break;
+    case CHIAKI_VIDEO_RESOLUTION_PRESET_720p:
+        resolution_height = 720;
+        fallback_bitrate_kbps = 10;
+        break;
+    case CHIAKI_VIDEO_RESOLUTION_PRESET_1080p:
+        resolution_height = 1080;
+        fallback_bitrate_kbps = 15;
+        break;
+    }
+
+    const int fps_value = fps == CHIAKI_VIDEO_FPS_PRESET_30 ? 30 : 60;
+    const int bitrate_kbps = bitrate > 0 ? qRound(bitrate / 1000.0) : fallback_bitrate_kbps;
+    QString codec_label;
+    switch (codec) {
+    case CHIAKI_CODEC_H264:
+        codec_label = QStringLiteral("H.264");
+        break;
+    case CHIAKI_CODEC_H265:
+        codec_label = QStringLiteral("H.265");
+        break;
+    case CHIAKI_CODEC_H265_HDR:
+        codec_label = QStringLiteral("H.265 HDR");
+        break;
+    default:
+        codec_label = QStringLiteral("Unknown");
+        break;
+    }
+    return QCoreApplication::translate("QmlSettings", "%1p%2 · %3 Mbps · %4")
+        .arg(resolution_height)
+        .arg(fps_value)
+        .arg(bitrate_kbps)
+        .arg(codec_label);
+}
+
+QString QmlSettings::localPS5ProfileSummary() const
+{
+    if (!settings)
+        return {};
+    return ps5ProfileSummary(settings->GetResolutionLocalPS5(),
+                             settings->GetFPSLocalPS5(),
+                             settings->GetBitrateLocalPS5(),
+                             settings->GetCodecLocalPS5());
+}
+
+QString QmlSettings::remotePS5ProfileSummary() const
+{
+    if (!settings)
+        return {};
+    return ps5ProfileSummary(settings->GetResolutionRemotePS5(),
+                             settings->GetFPSRemotePS5(),
+                             settings->GetBitrateRemotePS5(),
+                             settings->GetCodecRemotePS5());
+}
+
 bool QmlSettings::homePresetActive() const
 {
     return settings &&

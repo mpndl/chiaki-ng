@@ -199,11 +199,35 @@ Pane {
             }
             spacing: 12
 
-            Label {
+            ColumnLayout {
                 Layout.alignment: Qt.AlignVCenter
-                text: qsTr("Quality presets (PS5):")
-                font.bold: true
-                font.pixelSize: 16
+                Layout.preferredWidth: 230
+                Layout.maximumWidth: 250
+                spacing: 2
+
+                Label {
+                    text: qsTr("Quality presets (PS5):")
+                    font.bold: true
+                    font.pixelSize: 16
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Active Local: %1").arg(Chiaki.settings.localPS5ProfileSummary)
+                    color: Material.accent
+                    font.pixelSize: 12
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Active Remote: %1").arg(Chiaki.settings.remotePS5ProfileSummary)
+                    color: "#bfe9fb"
+                    font.pixelSize: 12
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
             }
 
             QualityPresetButton {
@@ -213,7 +237,7 @@ Pane {
                 Layout.preferredWidth: 230
                 Layout.minimumWidth: 190
                 title: qsTr("Home (Local)")
-                specText: qsTr("1080p60 · 100 Mbps · H.265")
+                specText: Chiaki.settings.localPS5ProfileSummary
                 active: Chiaki.settings.homePresetActive
                 onClicked: Chiaki.settings.applyQualityPreset("home")
             }

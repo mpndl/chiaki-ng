@@ -1209,17 +1209,41 @@ DialogView {
                                 Layout.alignment: Qt.AlignHCenter
                                 spacing: 12
 
-                                Label {
+                                ColumnLayout {
                                     Layout.alignment: Qt.AlignVCenter
-                                    text: qsTr("PS5 Quality Presets:")
-                                    font.bold: true
+                                    Layout.preferredWidth: 210
+                                    Layout.maximumWidth: 230
+                                    spacing: 2
+
+                                    Label {
+                                        text: qsTr("PS5 Quality Presets:")
+                                        font.bold: true
+                                    }
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: qsTr("Active Local: %1").arg(Chiaki.settings.localPS5ProfileSummary)
+                                        color: Material.accent
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: qsTr("Active Remote: %1").arg(Chiaki.settings.remotePS5ProfileSummary)
+                                        color: "#bfe9fb"
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                        elide: Text.ElideRight
+                                    }
                                 }
 
                                 QualityPresetButton {
                                     Layout.preferredWidth: 230
                                     Layout.preferredHeight: 72
                                     title: qsTr("Home (Local)")
-                                    specText: qsTr("1080p60 · 100 Mbps · H.265")
+                                    specText: Chiaki.settings.localPS5ProfileSummary
                                     active: Chiaki.settings.homePresetActive
                                     onClicked: Chiaki.settings.applyQualityPreset("home")
                                 }
