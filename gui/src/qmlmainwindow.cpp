@@ -2844,6 +2844,11 @@ QmlMainWindow::~QmlMainWindow()
     pl_mpv_user_shader_destroy(&fsrcnnx_hook_16);
     pl_mpv_user_shader_destroy(&rcas_hook);
     rcas_sharpness_param = nullptr;
+    pl_mpv_user_shader_destroy(&image_enhance_hook);
+    image_enhance_vibrance_param = nullptr;
+    image_enhance_shadow_boost_param = nullptr;
+    image_enhance_clarity_param = nullptr;
+    image_enhance_highlight_rolloff_param = nullptr;
     if (render_backend == RenderBackend::Vulkan) {
         pl_vulkan_destroy(&placebo_vulkan);
         pl_vk_inst_destroy(&placebo_vk_inst);
@@ -6806,6 +6811,17 @@ renderer_backend_ready:
     this->rcas_sharpness_param = find_mpv_hook_float_param(this->rcas_hook, "sharpness");
     if (this->rcas_hook && !this->rcas_sharpness_param)
         qCWarning(chiakiGui) << "RCAS shader is missing float parameter 'sharpness'";
+    this->image_enhance_hook = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/ImageEnhance.glsl"));
+    this->image_enhance_vibrance_param = find_mpv_hook_float_param(this->image_enhance_hook, "vibrance");
+    this->image_enhance_shadow_boost_param = find_mpv_hook_float_param(this->image_enhance_hook, "shadow_boost");
+    this->image_enhance_clarity_param = find_mpv_hook_float_param(this->image_enhance_hook, "clarity");
+    this->image_enhance_highlight_rolloff_param = find_mpv_hook_float_param(this->image_enhance_hook, "highlight_rolloff");
+    if (this->image_enhance_hook &&
+        (!this->image_enhance_vibrance_param ||
+         !this->image_enhance_shadow_boost_param ||
+         !this->image_enhance_clarity_param ||
+         !this->image_enhance_highlight_rolloff_param))
+        qCWarning(chiakiGui) << "ImageEnhance shader is missing one or more float parameters";
 
 
     switch (settings->GetPlaceboPreset()) {
@@ -8199,14 +8215,41 @@ void QmlMainWindow::render()
         pl_renderer_flush_cache(placebo_renderer);
 
     float rcas_sharpness = 0.0f;
+    float enhance_vibrance = 0.0f;
+    float enhance_shadow_boost = 0.0f;
+    float enhance_clarity = 0.0f;
+    float enhance_highlight_rolloff = 0.0f;
     {
         QMutexLocker locker(&placebo_state_mutex);
-        if (settings)
+        if (settings) {
             rcas_sharpness = settings->GetRcasSharpness();
+            enhance_vibrance = settings->GetEnhanceVibrance();
+            enhance_shadow_boost = settings->GetEnhanceShadowBoost();
+            enhance_clarity = settings->GetEnhanceClarity();
+            enhance_highlight_rolloff = settings->GetEnhanceHighlightRolloff();
+        }
     }
     if (rcas_sharpness_param)
         rcas_sharpness_param->f = rcas_sharpness;
     const bool rcas_active = rcas_hook && rcas_sharpness_param && rcas_sharpness > 0.001f;
+    if (image_enhance_vibrance_param)
+        image_enhance_vibrance_param->f = enhance_vibrance;
+    if (image_enhance_shadow_boost_param)
+        image_enhance_shadow_boost_param->f = enhance_shadow_boost;
+    if (image_enhance_clarity_param)
+        image_enhance_clarity_param->f = enhance_clarity;
+    if (image_enhance_highlight_rolloff_param)
+        image_enhance_highlight_rolloff_param->f = enhance_highlight_rolloff;
+    const bool image_enhance_active =
+        image_enhance_hook &&
+        image_enhance_vibrance_param &&
+        image_enhance_shadow_boost_param &&
+        image_enhance_clarity_param &&
+        image_enhance_highlight_rolloff_param &&
+        (enhance_vibrance > 0.001f ||
+         enhance_shadow_boost > 0.001f ||
+         enhance_clarity > 0.001f ||
+         enhance_highlight_rolloff > 0.001f);
 
     const struct pl_render_params *render_params = &pl_render_default_params;
     const PlaceboUpscaler configured_upscaler = settings->GetPlaceboUpscaler();
@@ -9159,10 +9202,12 @@ void QmlMainWindow::render()
                                                fsr_hook, fsrcnnx_hook_8, fsrcnnx_hook_16);
         }
     }
-    const struct pl_hook *active_hooks[2] = {};
+    const struct pl_hook *active_hooks[3] = {};
     int active_hook_count = 0;
     if (spatial_hook)
         active_hooks[active_hook_count++] = spatial_hook;
+    if (image_enhance_active)
+        active_hooks[active_hook_count++] = image_enhance_hook;
     if (rcas_active)
         active_hooks[active_hook_count++] = rcas_hook;
     if (active_hook_count > 0) {
@@ -9206,6 +9251,12 @@ void QmlMainWindow::render()
             break;
         }
     }
+    if (image_enhance_active)
+        qCDebug(chiakiGui) << "Activating ImageEnhance:"
+                           << "vibrance" << enhance_vibrance
+                           << "shadow_boost" << enhance_shadow_boost
+                           << "clarity" << enhance_clarity
+                           << "highlight_rolloff" << enhance_highlight_rolloff;
     if (rcas_active)
         qCDebug(chiakiGui) << "Activating RCAS sharpening:" << rcas_sharpness;
 

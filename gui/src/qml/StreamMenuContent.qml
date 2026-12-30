@@ -314,6 +314,258 @@ FocusScope {
                         }
                     }
 
+                    // Collapsible Image Tune panel: 1-click presets + 4 enhance sliders.
+                    Rectangle {
+                        id: imageTunePanel
+                        visible: colorControlsRow.imageTuneExpanded
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: visible ? implicitHeight : 0
+                        implicitHeight: imageTuneColumn.implicitHeight + 16
+                        color: "#b010151b"
+                        border.color: "#26ffffff"
+                        border.width: 1
+                        radius: 8
+
+                        readonly property var presets: [
+                            { name: qsTr("Enhance Off"), toast: qsTr("Image Enhance off"), v: 0.00, s: 0.00, c: 0.00, h: 0.00 },
+                            { name: qsTr("Competitive FPS"), toast: qsTr("Preset: Competitive FPS"), v: 0.35, s: 0.35, c: 0.45, h: 0.20 },
+                            { name: qsTr("Vibrant Pop"), toast: qsTr("Preset: Vibrant Pop"), v: 0.55, s: 0.15, c: 0.25, h: 0.35 },
+                            { name: qsTr("Dark Maps"), toast: qsTr("Preset: Dark Maps"), v: 0.25, s: 0.65, c: 0.45, h: 0.20 }
+                        ]
+
+                        readonly property int activePreset: {
+                            const v = Chiaki.settings.enhanceVibrance;
+                            const s = Chiaki.settings.enhanceShadowBoost;
+                            const c = Chiaki.settings.enhanceClarity;
+                            const h = Chiaki.settings.enhanceHighlightRolloff;
+                            for (let i = 0; i < presets.length; ++i) {
+                                const p = presets[i];
+                                if (Math.abs(v - p.v) < 0.005 &&
+                                    Math.abs(s - p.s) < 0.005 &&
+                                    Math.abs(c - p.c) < 0.005 &&
+                                    Math.abs(h - p.h) < 0.005)
+                                    return i;
+                            }
+                            return -1;
+                        }
+
+                        function applyPreset(preset) {
+                            Chiaki.settings.enhanceVibrance = preset.v;
+                            Chiaki.settings.enhanceShadowBoost = preset.s;
+                            Chiaki.settings.enhanceClarity = preset.c;
+                            Chiaki.settings.enhanceHighlightRolloff = preset.h;
+                            Chiaki.window.showToast(preset.toast);
+                        }
+
+                        ColumnLayout {
+                            id: imageTuneColumn
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            spacing: 6
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Label {
+                                    text: qsTr("Image Tune")
+                                    color: "white"
+                                    font.bold: true
+                                    font.pixelSize: 12
+                                }
+
+                                Label {
+                                    text: imageTunePanel.activePreset >= 0
+                                        ? qsTr("Preset: %1").arg(imageTunePanel.presets[imageTunePanel.activePreset].name)
+                                        : qsTr("Preset: Custom")
+                                    color: Material.accent
+                                    font.bold: true
+                                    font.pixelSize: 11
+                                }
+
+                                Item { Layout.fillWidth: true }
+                            }
+
+                            Item {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: presetFlow.childrenRect.height
+
+                                Flow {
+                                    id: presetFlow
+                                    width: parent.width
+                                    spacing: 6
+
+                                    Repeater {
+                                        model: imageTunePanel.presets
+                                        delegate: Button {
+                                            text: modelData.name
+                                            implicitHeight: 25
+                                            topPadding: 2
+                                            bottomPadding: 2
+                                            leftPadding: 9
+                                            rightPadding: 9
+                                            font.pixelSize: 11
+                                            font.bold: imageTunePanel.activePreset === index
+                                            Material.background: imageTunePanel.activePreset === index
+                                                ? Material.accent
+                                                : "#3310151b"
+                                            Material.elevation: 0
+                                            onClicked: imageTunePanel.applyPreset(modelData)
+                                            Keys.onEscapePressed: menuRoot.closeRequested()
+                                        }
+                                    }
+                                }
+                            }
+
+                            Item {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: tuneSliderFlow.childrenRect.height
+
+                                Flow {
+                                    id: tuneSliderFlow
+                                    width: parent.width
+                                    spacing: 12
+
+                                    Row {
+                                        width: implicitWidth
+                                        height: implicitHeight
+                                        spacing: 4
+
+                                        Label {
+                                            text: qsTr("Vibrance")
+                                            color: "white"
+                                            opacity: 0.85
+                                            font.pixelSize: 11
+                                            height: 24
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                        Slider {
+                                            id: vibranceSlider
+                                            width: 108
+                                            implicitHeight: 24
+                                            from: 0.0
+                                            to: 1.0
+                                            stepSize: 0.05
+                                            value: Chiaki.settings.enhanceVibrance
+                                            onMoved: Chiaki.settings.enhanceVibrance = value
+                                            Keys.onEscapePressed: menuRoot.closeRequested()
+                                        }
+                                        Label {
+                                            width: 30
+                                            text: vibranceSlider.value.toFixed(2)
+                                            color: Material.accent
+                                            font.pixelSize: 11
+                                            height: 24
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                    }
+
+                                    Row {
+                                        width: implicitWidth
+                                        height: implicitHeight
+                                        spacing: 4
+
+                                        Label {
+                                            text: qsTr("Shadow Boost")
+                                            color: "white"
+                                            opacity: 0.85
+                                            font.pixelSize: 11
+                                            height: 24
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                        Slider {
+                                            id: shadowBoostSlider
+                                            width: 108
+                                            implicitHeight: 24
+                                            from: 0.0
+                                            to: 1.0
+                                            stepSize: 0.05
+                                            value: Chiaki.settings.enhanceShadowBoost
+                                            onMoved: Chiaki.settings.enhanceShadowBoost = value
+                                            Keys.onEscapePressed: menuRoot.closeRequested()
+                                        }
+                                        Label {
+                                            width: 30
+                                            text: shadowBoostSlider.value.toFixed(2)
+                                            color: Material.accent
+                                            font.pixelSize: 11
+                                            height: 24
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                    }
+
+                                    Row {
+                                        width: implicitWidth
+                                        height: implicitHeight
+                                        spacing: 4
+
+                                        Label {
+                                            text: qsTr("Clarity")
+                                            color: "white"
+                                            opacity: 0.85
+                                            font.pixelSize: 11
+                                            height: 24
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                        Slider {
+                                            id: claritySlider
+                                            width: 108
+                                            implicitHeight: 24
+                                            from: 0.0
+                                            to: 1.0
+                                            stepSize: 0.05
+                                            value: Chiaki.settings.enhanceClarity
+                                            onMoved: Chiaki.settings.enhanceClarity = value
+                                            Keys.onEscapePressed: menuRoot.closeRequested()
+                                        }
+                                        Label {
+                                            width: 30
+                                            text: claritySlider.value.toFixed(2)
+                                            color: Material.accent
+                                            font.pixelSize: 11
+                                            height: 24
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                    }
+
+                                    Row {
+                                        width: implicitWidth
+                                        height: implicitHeight
+                                        spacing: 4
+
+                                        Label {
+                                            text: qsTr("Highlight Save")
+                                            color: "white"
+                                            opacity: 0.85
+                                            font.pixelSize: 11
+                                            height: 24
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                        Slider {
+                                            id: highlightRolloffSlider
+                                            width: 108
+                                            implicitHeight: 24
+                                            from: 0.0
+                                            to: 1.0
+                                            stepSize: 0.05
+                                            value: Chiaki.settings.enhanceHighlightRolloff
+                                            onMoved: Chiaki.settings.enhanceHighlightRolloff = value
+                                            Keys.onEscapePressed: menuRoot.closeRequested()
+                                        }
+                                        Label {
+                                            width: 30
+                                            text: highlightRolloffSlider.value.toFixed(2)
+                                            color: Material.accent
+                                            font.pixelSize: 11
+                                            height: 24
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Compact Color row, scrollable horizontally on very narrow windows.
                     Flickable {
                         Layout.fillWidth: true

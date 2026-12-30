@@ -41,6 +41,10 @@ class QmlSettings : public QObject
     Q_PROPERTY(float colorGamma READ colorGamma WRITE setColorGamma NOTIFY colorGammaChanged)
     Q_PROPERTY(float colorSaturation READ colorSaturation WRITE setColorSaturation NOTIFY colorSaturationChanged)
     Q_PROPERTY(float rcasSharpness READ rcasSharpness WRITE setRcasSharpness NOTIFY rcasSharpnessChanged)
+    Q_PROPERTY(float enhanceVibrance READ enhanceVibrance WRITE setEnhanceVibrance NOTIFY enhanceVibranceChanged)
+    Q_PROPERTY(float enhanceShadowBoost READ enhanceShadowBoost WRITE setEnhanceShadowBoost NOTIFY enhanceShadowBoostChanged)
+    Q_PROPERTY(float enhanceClarity READ enhanceClarity WRITE setEnhanceClarity NOTIFY enhanceClarityChanged)
+    Q_PROPERTY(float enhanceHighlightRolloff READ enhanceHighlightRolloff WRITE setEnhanceHighlightRolloff NOTIFY enhanceHighlightRolloffChanged)
     Q_PROPERTY(float hapticOverride READ hapticOverride WRITE setHapticOverride NOTIFY hapticOverrideChanged)
     Q_PROPERTY(int displayTargetContrast READ displayTargetContrast WRITE setDisplayTargetContrast NOTIFY displayTargetContrastChanged)
     Q_PROPERTY(int displayTargetPeak READ displayTargetPeak WRITE setDisplayTargetPeak NOTIFY displayTargetPeakChanged)
@@ -241,6 +245,14 @@ public:
     Q_INVOKABLE void resetColorAdjustments();
     float rcasSharpness() const;
     void setRcasSharpness(float sharpness);
+    float enhanceVibrance() const;
+    void setEnhanceVibrance(float vibrance);
+    float enhanceShadowBoost() const;
+    void setEnhanceShadowBoost(float shadow_boost);
+    float enhanceClarity() const;
+    void setEnhanceClarity(float clarity);
+    float enhanceHighlightRolloff() const;
+    void setEnhanceHighlightRolloff(float rolloff);
 
     int displayTargetContrast() const;
     void setDisplayTargetContrast(int contrast);
@@ -769,6 +781,10 @@ signals:
     void colorGammaChanged();
     void colorSaturationChanged();
     void rcasSharpnessChanged();
+    void enhanceVibranceChanged();
+    void enhanceShadowBoostChanged();
+    void enhanceClarityChanged();
+    void enhanceHighlightRolloffChanged();
     void fpsLocalPS4Changed();
     void fpsRemotePS4Changed();
     void fpsLocalPS5Changed();

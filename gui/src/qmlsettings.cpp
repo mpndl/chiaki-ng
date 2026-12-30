@@ -218,6 +218,10 @@ void QmlSettings::resetColorAdjustments()
     emit colorGammaChanged();
     emit colorSaturationChanged();
     emit rcasSharpnessChanged();
+    emit enhanceVibranceChanged();
+    emit enhanceShadowBoostChanged();
+    emit enhanceClarityChanged();
+    emit enhanceHighlightRolloffChanged();
     emit placeboChanged();
 }
 
@@ -230,6 +234,54 @@ void QmlSettings::setRcasSharpness(float sharpness)
 {
     settings->SetRcasSharpness(sharpness);
     emit rcasSharpnessChanged();
+    emit placeboChanged();
+}
+
+float QmlSettings::enhanceVibrance() const
+{
+    return settings->GetEnhanceVibrance();
+}
+
+void QmlSettings::setEnhanceVibrance(float vibrance)
+{
+    settings->SetEnhanceVibrance(vibrance);
+    emit enhanceVibranceChanged();
+    emit placeboChanged();
+}
+
+float QmlSettings::enhanceShadowBoost() const
+{
+    return settings->GetEnhanceShadowBoost();
+}
+
+void QmlSettings::setEnhanceShadowBoost(float shadow_boost)
+{
+    settings->SetEnhanceShadowBoost(shadow_boost);
+    emit enhanceShadowBoostChanged();
+    emit placeboChanged();
+}
+
+float QmlSettings::enhanceClarity() const
+{
+    return settings->GetEnhanceClarity();
+}
+
+void QmlSettings::setEnhanceClarity(float clarity)
+{
+    settings->SetEnhanceClarity(clarity);
+    emit enhanceClarityChanged();
+    emit placeboChanged();
+}
+
+float QmlSettings::enhanceHighlightRolloff() const
+{
+    return settings->GetEnhanceHighlightRolloff();
+}
+
+void QmlSettings::setEnhanceHighlightRolloff(float rolloff)
+{
+    settings->SetEnhanceHighlightRolloff(rolloff);
+    emit enhanceHighlightRolloffChanged();
     emit placeboChanged();
 }
 
@@ -2445,6 +2497,10 @@ void QmlSettings::refreshAllKeys()
     emit colorContrastChanged();
     emit colorGammaChanged();
     emit colorSaturationChanged();
+    emit enhanceVibranceChanged();
+    emit enhanceShadowBoostChanged();
+    emit enhanceClarityChanged();
+    emit enhanceHighlightRolloffChanged();
 #ifdef CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
     emit verticalDeckChanged();
     emit steamDeckHapticsChanged();

@@ -660,6 +660,11 @@ private:
     const struct pl_hook *fsrcnnx_hook_16 = nullptr;
     const struct pl_hook *rcas_hook = nullptr;
     pl_var_data *rcas_sharpness_param = nullptr;
+    const struct pl_hook *image_enhance_hook = nullptr;
+    pl_var_data *image_enhance_vibrance_param = nullptr;
+    pl_var_data *image_enhance_shadow_boost_param = nullptr;
+    pl_var_data *image_enhance_clarity_param = nullptr;
+    pl_var_data *image_enhance_highlight_rolloff_param = nullptr;
 
     struct {
         PFN_vkGetDeviceProcAddr vkGetDeviceProcAddr;

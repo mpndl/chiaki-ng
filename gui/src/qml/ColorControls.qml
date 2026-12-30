@@ -8,6 +8,8 @@ import org.streetpea.chiaking
 Rectangle {
     id: root
 
+    property bool imageTuneExpanded: false
+
     signal escapePressed()
 
     color: "#cc11151b"
@@ -154,6 +156,24 @@ Rectangle {
         }
 
         Button {
+            id: imageTuneButton
+            text: root.imageTuneExpanded ? qsTr("Image Tune ▴") : qsTr("Image Tune ▾")
+            checkable: true
+            checked: root.imageTuneExpanded
+            flat: !root.imageTuneExpanded
+            implicitHeight: 24
+            topPadding: 2
+            bottomPadding: 2
+            leftPadding: 8
+            rightPadding: 8
+            font.pixelSize: 11
+            font.bold: root.imageTuneExpanded
+            Material.background: root.imageTuneExpanded ? Material.accent : undefined
+            onToggled: root.imageTuneExpanded = checked
+            Keys.onEscapePressed: root.escapePressed()
+        }
+
+        Button {
             text: qsTr("Reset")
             flat: true
             implicitHeight: 24
@@ -164,7 +184,7 @@ Rectangle {
             font.pixelSize: 11
             onClicked: {
                 Chiaki.settings.resetColorAdjustments();
-                Chiaki.window.showToast(qsTr("Color and sharpening reset"));
+                Chiaki.window.showToast(qsTr("Color and image tune reset"));
             }
             Keys.onEscapePressed: root.escapePressed()
         }

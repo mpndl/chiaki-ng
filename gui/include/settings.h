@@ -452,6 +452,16 @@ class Settings : public QObject
 		float GetRcasSharpness() const;
 		void SetRcasSharpness(float sharpness);
 
+		// Native 1:1 image enhancement (ImageEnhance.glsl)
+		float GetEnhanceVibrance() const;
+		void SetEnhanceVibrance(float vibrance);
+		float GetEnhanceShadowBoost() const;
+		void SetEnhanceShadowBoost(float shadow_boost);
+		float GetEnhanceClarity() const;
+		void SetEnhanceClarity(float clarity);
+		float GetEnhanceHighlightRolloff() const;
+		void SetEnhanceHighlightRolloff(float rolloff);
+
 		float GetPacketLossReportedMax() const;
 		void SetPacketLossReportedMax(float reported_max);
 

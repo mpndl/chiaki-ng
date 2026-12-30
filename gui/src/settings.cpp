@@ -1008,6 +1008,10 @@ void Settings::ResetColorAdjustments()
 	SetColorGamma(1.0f);
 	SetColorSaturation(1.0f);
 	SetRcasSharpness(0.0f);
+	SetEnhanceVibrance(0.0f);
+	SetEnhanceShadowBoost(0.0f);
+	SetEnhanceClarity(0.0f);
+	SetEnhanceHighlightRolloff(0.0f);
 }
 
 float Settings::GetRcasSharpness() const
@@ -1020,6 +1024,54 @@ void Settings::SetRcasSharpness(float sharpness)
 {
 	const float v = std::clamp(sharpness, 0.0f, 1.0f);
 	settings.setValue("settings/rcasSharpness", QString::number(v, 'f', 2));
+}
+
+float Settings::GetEnhanceVibrance() const
+{
+	const float v = settings.value("settings/enhanceVibrance", 0.0f).toFloat();
+	return std::clamp(v, 0.0f, 1.0f);
+}
+
+void Settings::SetEnhanceVibrance(float vibrance)
+{
+	const float v = std::clamp(vibrance, 0.0f, 1.0f);
+	settings.setValue("settings/enhanceVibrance", QString::number(v, 'f', 2));
+}
+
+float Settings::GetEnhanceShadowBoost() const
+{
+	const float v = settings.value("settings/enhanceShadowBoost", 0.0f).toFloat();
+	return std::clamp(v, 0.0f, 1.0f);
+}
+
+void Settings::SetEnhanceShadowBoost(float shadow_boost)
+{
+	const float v = std::clamp(shadow_boost, 0.0f, 1.0f);
+	settings.setValue("settings/enhanceShadowBoost", QString::number(v, 'f', 2));
+}
+
+float Settings::GetEnhanceClarity() const
+{
+	const float v = settings.value("settings/enhanceClarity", 0.0f).toFloat();
+	return std::clamp(v, 0.0f, 1.0f);
+}
+
+void Settings::SetEnhanceClarity(float clarity)
+{
+	const float v = std::clamp(clarity, 0.0f, 1.0f);
+	settings.setValue("settings/enhanceClarity", QString::number(v, 'f', 2));
+}
+
+float Settings::GetEnhanceHighlightRolloff() const
+{
+	const float v = settings.value("settings/enhanceHighlightRolloff", 0.0f).toFloat();
+	return std::clamp(v, 0.0f, 1.0f);
+}
+
+void Settings::SetEnhanceHighlightRolloff(float rolloff)
+{
+	const float v = std::clamp(rolloff, 0.0f, 1.0f);
+	settings.setValue("settings/enhanceHighlightRolloff", QString::number(v, 'f', 2));
 }
 
 float Settings::GetPacketLossReportedMax() const
