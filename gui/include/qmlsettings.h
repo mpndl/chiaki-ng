@@ -41,7 +41,6 @@ class QmlSettings : public QObject
     Q_PROPERTY(float colorGamma READ colorGamma WRITE setColorGamma NOTIFY colorGammaChanged)
     Q_PROPERTY(float colorSaturation READ colorSaturation WRITE setColorSaturation NOTIFY colorSaturationChanged)
     Q_PROPERTY(float rcasSharpness READ rcasSharpness WRITE setRcasSharpness NOTIFY rcasSharpnessChanged)
-    Q_PROPERTY(bool forceSupersample2x READ forceSupersample2x WRITE setForceSupersample2x NOTIFY forceSupersample2xChanged)
     Q_PROPERTY(float hapticOverride READ hapticOverride WRITE setHapticOverride NOTIFY hapticOverrideChanged)
     Q_PROPERTY(int displayTargetContrast READ displayTargetContrast WRITE setDisplayTargetContrast NOTIFY displayTargetContrastChanged)
     Q_PROPERTY(int displayTargetPeak READ displayTargetPeak WRITE setDisplayTargetPeak NOTIFY displayTargetPeakChanged)
@@ -240,8 +239,6 @@ public:
     Q_INVOKABLE void resetColorAdjustments();
     float rcasSharpness() const;
     void setRcasSharpness(float sharpness);
-    bool forceSupersample2x() const;
-    void setForceSupersample2x(bool enabled);
 
     int displayTargetContrast() const;
     void setDisplayTargetContrast(int contrast);
@@ -766,7 +763,6 @@ signals:
     void colorGammaChanged();
     void colorSaturationChanged();
     void rcasSharpnessChanged();
-    void forceSupersample2xChanged();
     void fpsLocalPS4Changed();
     void fpsRemotePS4Changed();
     void fpsLocalPS5Changed();

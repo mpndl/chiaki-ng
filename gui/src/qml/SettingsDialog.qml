@@ -1033,27 +1033,7 @@ DialogView {
 
                     Label {
                         Layout.alignment: Qt.AlignRight
-                        text: qsTr("(High Quality)")
-                    }
-
-                    Label {
-                        Layout.alignment: Qt.AlignRight
-                        text: qsTr("Force 2x Supersample:")
-                    }
-
-                    C.CheckBox {
-                        checked: Chiaki.settings.forceSupersample2x
-                        onToggled: {
-                            Chiaki.settings.forceSupersample2x = checked
-                            Chiaki.window.showToast(checked
-                                ? qsTr("Force 2x Supersample ON (GPU heavy)")
-                                : qsTr("Force 2x Supersample OFF"))
-                        }
-                    }
-
-                    Label {
-                        Layout.alignment: Qt.AlignRight
-                        text: qsTr("(Unchecked)")
+                        text: qsTr("(Default)")
                     }
 
                     Label {

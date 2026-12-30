@@ -8,8 +8,6 @@ Window {
     property bool closing: false
 
     signal closeRequested()
-    signal displaySettingsRequested()
-    signal placeboSettingsRequested()
     signal splitRegionRequested()
     signal mainViewRequested()
     signal closeAnimationFinished()
@@ -73,8 +71,6 @@ Window {
         id: menuContent
         anchors.fill: parent
         onCloseRequested: streamMenuWindow.closeRequested()
-        onDisplaySettingsRequested: streamMenuWindow.displaySettingsRequested()
-        onPlaceboSettingsRequested: streamMenuWindow.placeboSettingsRequested()
         onSplitRegionRequested: streamMenuWindow.splitRegionRequested()
         onMainViewRequested: streamMenuWindow.mainViewRequested()
     }

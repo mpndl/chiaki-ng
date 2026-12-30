@@ -434,11 +434,9 @@ class Settings : public QObject
 		void SetColorSaturation(float saturation);
 		void ResetColorAdjustments();
 
-		// Native 1:1 RCAS sharpening and forced 2x internal supersampling
+		// Native 1:1 RCAS sharpening
 		float GetRcasSharpness() const;
 		void SetRcasSharpness(float sharpness);
-		bool GetForceSupersample2x() const;
-		void SetForceSupersample2x(bool enabled);
 
 		float GetPacketLossReportedMax() const;
 		void SetPacketLossReportedMax(float reported_max);

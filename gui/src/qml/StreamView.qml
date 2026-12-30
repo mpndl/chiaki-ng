@@ -944,14 +944,6 @@ Item {
         StreamMenuContent {
             anchors.fill: parent
             onCloseRequested: menuController.close()
-            onDisplaySettingsRequested: {
-                menuController.close();
-                root.openDisplaySettings();
-            }
-            onPlaceboSettingsRequested: {
-                menuController.close();
-                root.openPlaceboSettings();
-            }
             onSplitRegionRequested: {
                 menuController.close();
                 view.openSplitPicker();
@@ -1010,14 +1002,6 @@ Item {
         open: useSeparateMenuWindow && menuController.open
         closing: useSeparateMenuWindow && menuController.closing
         onCloseRequested: menuController.close()
-        onDisplaySettingsRequested: {
-            menuController.close();
-            root.openDisplaySettings();
-        }
-        onPlaceboSettingsRequested: {
-            menuController.close();
-            root.openPlaceboSettings();
-        }
         onSplitRegionRequested: {
             menuController.close();
             view.openSplitPicker();

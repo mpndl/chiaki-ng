@@ -10,8 +10,6 @@ FocusScope {
     property alias initialFocusItem: closeButton
 
     signal closeRequested()
-    signal displaySettingsRequested()
-    signal placeboSettingsRequested()
     signal splitRegionRequested()
     signal mainViewRequested()
 
@@ -47,9 +45,9 @@ FocusScope {
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 12
-                    anchors.rightMargin: 12
-                    spacing: 12
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 14
+                    spacing: 16
 
                     Label {
                         text: qsTr("Stream Menu")
@@ -119,7 +117,7 @@ FocusScope {
                     width: menuFlickable.width
                     spacing: 10
 
-                    // Row 1: Video, Upscaler, Stretch controls (wraps when narrow).
+                    // Row 1: Video controls and actions (wraps cleanly when narrow).
                     Item {
                         Layout.fillWidth: true
                         Layout.preferredHeight: videoControlsFlow.childrenRect.height
@@ -203,141 +201,8 @@ FocusScope {
                                 checked: Chiaki.window.videoMode == ChiakiWindow.VideoMode.Stretch
                                 onToggled: Chiaki.window.videoMode = Chiaki.window.videoMode == ChiakiWindow.VideoMode.Stretch ? ChiakiWindow.VideoMode.Normal : ChiakiWindow.VideoMode.Stretch
                                 KeyNavigation.left: zoomButton
-                                KeyNavigation.right: defaultButton
-                                Keys.onReturnPressed: toggled()
-                                Keys.onEscapePressed: menuRoot.closeRequested()
-                            }
-
-                            ToolButton {
-                                id: defaultButton
-                                text: qsTr("Default")
-                                padding: 8
-                                font.pixelSize: 13
-                                checkable: true
-                                checked: Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.Default
-                                onToggled: {
-                                    Chiaki.window.videoPreset = ChiakiWindow.VideoPreset.Default;
-                                    Chiaki.settings.videoPreset = ChiakiWindow.VideoPreset.Default;
-                                }
-                                KeyNavigation.left: stretchButton
-                                KeyNavigation.right: highQualityButton
-                                Keys.onReturnPressed: toggled()
-                                Keys.onEscapePressed: menuRoot.closeRequested()
-                            }
-
-                            ToolButton {
-                                id: highQualityButton
-                                text: qsTr("High Quality")
-                                padding: 8
-                                font.pixelSize: 13
-                                checkable: true
-                                checked: Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.HighQuality
-                                onToggled: {
-                                    Chiaki.window.videoPreset = ChiakiWindow.VideoPreset.HighQuality;
-                                    Chiaki.settings.videoPreset = ChiakiWindow.VideoPreset.HighQuality;
-                                }
-                                KeyNavigation.left: defaultButton
-                                KeyNavigation.right: highQualitySpatialButton
-                                Keys.onReturnPressed: toggled()
-                                Keys.onEscapePressed: menuRoot.closeRequested()
-                            }
-
-                            ToolButton {
-                                id: highQualitySpatialButton
-                                text: qsTr("HQ + Spatial")
-                                padding: 8
-                                font.pixelSize: 13
-                                checkable: true
-                                checked: Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.HighQualitySpatial
-                                onToggled: {
-                                    Chiaki.window.videoPreset = ChiakiWindow.VideoPreset.HighQualitySpatial;
-                                    Chiaki.settings.videoPreset = ChiakiWindow.VideoPreset.HighQualitySpatial;
-                                }
-                                KeyNavigation.left: highQualityButton
-                                KeyNavigation.right: highQualityAdvancedSpatialButton
-                                Keys.onReturnPressed: toggled()
-                                Keys.onEscapePressed: menuRoot.closeRequested()
-                            }
-
-                            ToolButton {
-                                id: highQualityAdvancedSpatialButton
-                                text: qsTr("HQ + Adv Spatial")
-                                padding: 8
-                                font.pixelSize: 13
-                                checkable: true
-                                checked: Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.HighQualityAdvancedSpatial
-                                onToggled: {
-                                    Chiaki.window.videoPreset = ChiakiWindow.VideoPreset.HighQualityAdvancedSpatial;
-                                    Chiaki.settings.videoPreset = ChiakiWindow.VideoPreset.HighQualityAdvancedSpatial;
-                                }
-                                KeyNavigation.left: highQualitySpatialButton
-                                KeyNavigation.right: customButton
-                                Keys.onReturnPressed: toggled()
-                                Keys.onEscapePressed: menuRoot.closeRequested()
-                            }
-
-                            ToolButton {
-                                id: customButton
-                                text: qsTr("Custom")
-                                padding: 8
-                                font.pixelSize: 13
-                                checkable: true
-                                checked: Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.Custom
-                                onToggled: {
-                                    Chiaki.window.videoPreset = ChiakiWindow.VideoPreset.Custom;
-                                    Chiaki.settings.videoPreset = ChiakiWindow.VideoPreset.Custom;
-                                }
-                                KeyNavigation.left: highQualityAdvancedSpatialButton
-                                KeyNavigation.right: displaySettingsButton
-                                Keys.onReturnPressed: toggled()
-                                Keys.onEscapePressed: menuRoot.closeRequested()
-                            }
-
-                            ToolButton {
-                                id: displaySettingsButton
-                                text: qsTr("Display")
-                                padding: 8
-                                font.pixelSize: 13
-                                checkable: false
-                                icon.source: "qrc:/icons/settings-20px.svg"
-                                onClicked: menuRoot.displaySettingsRequested()
-                                KeyNavigation.left: customButton
-                                KeyNavigation.right: forceSupersample2xButton
-                                Keys.onReturnPressed: clicked()
-                                Keys.onEscapePressed: menuRoot.closeRequested()
-                            }
-
-                            ToolButton {
-                                id: forceSupersample2xButton
-                                text: qsTr("2x Supersample")
-                                padding: 8
-                                font.pixelSize: 13
-                                checkable: true
-                                checked: Chiaki.settings.forceSupersample2x
-                                onToggled: {
-                                    Chiaki.settings.forceSupersample2x = checked;
-                                    Chiaki.window.showToast(checked
-                                        ? qsTr("Force 2x Supersample ON (GPU heavy)")
-                                        : qsTr("Force 2x Supersample OFF"));
-                                }
-                                KeyNavigation.left: displaySettingsButton
-                                KeyNavigation.right: Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.Custom ? placeboSettingsButton : splitRegionButton
-                                Keys.onReturnPressed: toggled()
-                                Keys.onEscapePressed: menuRoot.closeRequested()
-                            }
-
-                            ToolButton {
-                                id: placeboSettingsButton
-                                text: qsTr("Placebo")
-                                icon.source: "qrc:/icons/settings-20px.svg"
-                                padding: 8
-                                font.pixelSize: 13
-                                checkable: false
-                                visible: Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.Custom
-                                onClicked: menuRoot.placeboSettingsRequested()
-                                KeyNavigation.left: forceSupersample2xButton
                                 KeyNavigation.right: splitRegionButton
-                                Keys.onReturnPressed: clicked()
+                                Keys.onReturnPressed: toggled()
                                 Keys.onEscapePressed: menuRoot.closeRequested()
                             }
 
@@ -348,26 +213,8 @@ FocusScope {
                                 font.pixelSize: 13
                                 checkable: false
                                 onClicked: menuRoot.splitRegionRequested()
-                                KeyNavigation.left: Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.Custom ? placeboSettingsButton : forceSupersample2xButton
-                                KeyNavigation.right: dangerZoneButton
-                                Keys.onReturnPressed: clicked()
-                                Keys.onEscapePressed: menuRoot.closeRequested()
-                            }
-
-                            ToolButton {
-                                id: dangerZoneButton
-                                text: qsTr("Advanced / Danger Zone: Terminate...")
-                                padding: 8
-                                font.pixelSize: 13
-                                flat: true
-                                opacity: 0.65
-                                enabled: Chiaki.session !== null && Chiaki.session.connected && Chiaki.window.hasLiveActiveSession()
-                                onClicked: {
-                                    menuRoot.closeRequested();
-                                    Chiaki.window.openDangerZoneDialog();
-                                }
-                                KeyNavigation.left: splitRegionButton
-                                KeyNavigation.right: closeButton
+                                KeyNavigation.left: stretchButton
+                                KeyNavigation.right: Chiaki.window.splitCropEnabled ? splitVerticalStretchSlider : dangerZoneButton
                                 Keys.onReturnPressed: clicked()
                                 Keys.onEscapePressed: menuRoot.closeRequested()
                             }
@@ -410,6 +257,8 @@ FocusScope {
                                                 Chiaki.window.splitCropFill = false;
                                             Chiaki.window.splitVerticalStretch = Math.round(value * 20) / 20;
                                         }
+                                        KeyNavigation.left: splitRegionButton
+                                        KeyNavigation.right: dangerZoneButton
                                         Keys.onEscapePressed: menuRoot.closeRequested()
                                     }
 
@@ -430,6 +279,37 @@ FocusScope {
                                         }
                                     }
                                 }
+                            }
+
+                            Item {
+                                visible: Chiaki.session !== null
+                                width: 1
+                                height: 34
+
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: 1
+                                    height: 28
+                                    color: "#44ffffff"
+                                }
+                            }
+
+                            ToolButton {
+                                id: dangerZoneButton
+                                text: qsTr("Advanced / Danger Zone: Terminate...")
+                                padding: 8
+                                font.pixelSize: 13
+                                flat: true
+                                opacity: 0.65
+                                enabled: Chiaki.session !== null && Chiaki.session.connected && Chiaki.window.hasLiveActiveSession()
+                                onClicked: {
+                                    menuRoot.closeRequested();
+                                    Chiaki.window.openDangerZoneDialog();
+                                }
+                                KeyNavigation.left: Chiaki.window.splitCropEnabled ? splitVerticalStretchSlider : splitRegionButton
+                                KeyNavigation.right: closeButton
+                                Keys.onReturnPressed: clicked()
+                                Keys.onEscapePressed: menuRoot.closeRequested()
                             }
                         }
                     }
@@ -461,202 +341,196 @@ FocusScope {
                         color: "#33ffffff"
                     }
 
-                    // Row 2: Session, Audio, and Mode toggles (wraps when narrow).
-                    RowLayout {
-                        id: sessionRow
+                    // Row 3: Main session controls (wraps cleanly when narrow).
+                    Item {
                         Layout.fillWidth: true
-                        spacing: 10
+                        Layout.preferredHeight: sessionFlow.childrenRect.height
 
-                        Item {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: sessionFlow.childrenRect.height
+                        Flow {
+                            id: sessionFlow
+                            width: parent.width
+                            spacing: 10
 
-                            Flow {
-                                id: sessionFlow
-                                width: parent.width
-                                spacing: 10
-
-                                ToolButton {
-                                    id: closeButton
-                                    text: Chiaki.session ? qsTr("Park Session (Keep Alive)") : qsTr("Back")
-                                    padding: 8
-                                    font.pixelSize: 14
-                                    font.bold: true
-                                    down: activeFocus
-                                    activeFocusOnTab: true
-                                    Material.background: Chiaki.session ? Material.accent : undefined
-                                    Material.roundedScale: Material.SmallScale
-                                    onClicked: {
-                                        if (Chiaki.session) {
-                                            menuRoot.closeRequested();
-                                            Chiaki.window.parkSession();
-                                        } else
-                                            menuRoot.mainViewRequested();
-                                    }
-                                    KeyNavigation.left: dangerZoneButton
-                                    KeyNavigation.right: muteButton
-                                    Keys.onReturnPressed: clicked()
-                                    Keys.onEscapePressed: menuRoot.closeRequested()
+                            ToolButton {
+                                id: closeButton
+                                text: Chiaki.session ? qsTr("Park Session (Keep Alive)") : qsTr("Back")
+                                padding: 8
+                                font.pixelSize: 14
+                                font.bold: true
+                                down: activeFocus
+                                activeFocusOnTab: true
+                                Material.background: Chiaki.session ? Material.accent : undefined
+                                Material.roundedScale: Material.SmallScale
+                                onClicked: {
+                                    if (Chiaki.session) {
+                                        menuRoot.closeRequested();
+                                        Chiaki.window.parkSession();
+                                    } else
+                                        menuRoot.mainViewRequested();
                                 }
+                                KeyNavigation.left: dangerZoneButton
+                                KeyNavigation.right: muteButton
+                                Keys.onReturnPressed: clicked()
+                                Keys.onEscapePressed: menuRoot.closeRequested()
+                            }
 
-                                Rectangle {
-                                    id: micGroup
-                                    color: "#8010151b"
-                                    border.color: "#26ffffff"
-                                    border.width: 1
-                                    radius: 6
-                                    width: micRow.implicitWidth + 14
-                                    height: 36
+                            Rectangle {
+                                id: micGroup
+                                color: "#8010151b"
+                                border.color: "#26ffffff"
+                                border.width: 1
+                                radius: 6
+                                width: micRow.implicitWidth + 14
+                                height: 36
 
-                                    RowLayout {
-                                        id: micRow
-                                        anchors.centerIn: parent
-                                        spacing: 6
+                                RowLayout {
+                                    id: micRow
+                                    anchors.centerIn: parent
+                                    spacing: 6
 
-                                        ToolButton {
-                                            id: muteButton
-                                            Layout.preferredWidth: 64
-                                            text: qsTr("Mic")
-                                            padding: 6
-                                            font.pixelSize: 12
-                                            checkable: true
-                                            enabled: Chiaki.session && Chiaki.session.connected
-                                            checked: Chiaki.session && !Chiaki.session.muted
-                                            onToggled: Chiaki.session.muted = !Chiaki.session.muted
-                                            KeyNavigation.left: closeButton
-                                            KeyNavigation.right: micVolumeSlider
-                                            Keys.onReturnPressed: toggled()
-                                            Keys.onEscapePressed: menuRoot.closeRequested()
-                                        }
+                                    ToolButton {
+                                        id: muteButton
+                                        Layout.preferredWidth: 64
+                                        text: qsTr("Mic")
+                                        padding: 6
+                                        font.pixelSize: 12
+                                        checkable: true
+                                        enabled: Chiaki.session && Chiaki.session.connected
+                                        checked: Chiaki.session && !Chiaki.session.muted
+                                        onToggled: Chiaki.session.muted = !Chiaki.session.muted
+                                        KeyNavigation.left: closeButton
+                                        KeyNavigation.right: micVolumeSlider
+                                        Keys.onReturnPressed: toggled()
+                                        Keys.onEscapePressed: menuRoot.closeRequested()
+                                    }
 
-                                        Slider {
-                                            id: micVolumeSlider
-                                            Layout.preferredWidth: 110
-                                            implicitHeight: 24
-                                            orientation: Qt.Horizontal
-                                            from: 0
-                                            to: 128
-                                            stepSize: 1
-                                            value: Chiaki.settings.micVolume
-                                            onMoved: Chiaki.settings.micVolume = value
-                                            KeyNavigation.left: muteButton
-                                            KeyNavigation.right: gameMuteButton
-                                            Keys.onEscapePressed: menuRoot.closeRequested()
-                                        }
+                                    Slider {
+                                        id: micVolumeSlider
+                                        Layout.preferredWidth: 110
+                                        implicitHeight: 24
+                                        orientation: Qt.Horizontal
+                                        from: 0
+                                        to: 128
+                                        stepSize: 1
+                                        value: Chiaki.settings.micVolume
+                                        onMoved: Chiaki.settings.micVolume = value
+                                        KeyNavigation.left: muteButton
+                                        KeyNavigation.right: gameMuteButton
+                                        Keys.onEscapePressed: menuRoot.closeRequested()
+                                    }
 
-                                        Label {
-                                            id: micVolumeLabel
-                                            Layout.preferredWidth: 82
-                                            horizontalAlignment: Text.AlignRight
-                                            color: (Chiaki.session && Chiaki.session.muted) ? "#ef9a9a" : "white"
-                                            font.pixelSize: 12
-                                            font.bold: true
-                                            text: qsTr("Mic: %1%").arg(menuRoot.audioPercent(Chiaki.settings.micVolume))
-                                        }
+                                    Label {
+                                        id: micVolumeLabel
+                                        Layout.preferredWidth: 82
+                                        horizontalAlignment: Text.AlignRight
+                                        color: (Chiaki.session && Chiaki.session.muted) ? "#ef9a9a" : "white"
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                        text: qsTr("Mic: %1%").arg(menuRoot.audioPercent(Chiaki.settings.micVolume))
                                     }
                                 }
+                            }
 
-                                Rectangle {
-                                    id: gameAudioGroup
-                                    color: "#8010151b"
-                                    border.color: "#26ffffff"
-                                    border.width: 1
-                                    radius: 6
-                                    width: audioRow.implicitWidth + 14
-                                    height: 36
+                            Rectangle {
+                                id: gameAudioGroup
+                                color: "#8010151b"
+                                border.color: "#26ffffff"
+                                border.width: 1
+                                radius: 6
+                                width: audioRow.implicitWidth + 14
+                                height: 36
 
-                                    RowLayout {
-                                        id: audioRow
-                                        anchors.centerIn: parent
-                                        spacing: 6
+                                RowLayout {
+                                    id: audioRow
+                                    anchors.centerIn: parent
+                                    spacing: 6
 
-                                        ToolButton {
-                                            id: gameMuteButton
-                                            Layout.preferredWidth: 108
-                                            text: qsTr("Game Audio")
-                                            padding: 6
-                                            font.pixelSize: 12
-                                            checkable: true
-                                            enabled: Chiaki.session && Chiaki.session.connected
-                                            checked: Chiaki.session && !Chiaki.session.gameAudioMuted
-                                            onToggled: {
-                                                if (!Chiaki.session)
-                                                    return;
-                                                const muted = !Chiaki.session.gameAudioMuted;
-                                                Chiaki.session.gameAudioMuted = muted;
-                                                Chiaki.window.showToast(muted ? qsTr("Game audio muted") : qsTr("Game audio unmuted"));
-                                            }
-                                            KeyNavigation.left: micVolumeSlider
-                                            KeyNavigation.right: volumeSlider
-                                            Keys.onReturnPressed: toggled()
-                                            Keys.onEscapePressed: menuRoot.closeRequested()
+                                    ToolButton {
+                                        id: gameMuteButton
+                                        Layout.preferredWidth: 108
+                                        text: qsTr("Game Audio")
+                                        padding: 6
+                                        font.pixelSize: 12
+                                        checkable: true
+                                        enabled: Chiaki.session && Chiaki.session.connected
+                                        checked: Chiaki.session && !Chiaki.session.gameAudioMuted
+                                        onToggled: {
+                                            if (!Chiaki.session)
+                                                return;
+                                            const muted = !Chiaki.session.gameAudioMuted;
+                                            Chiaki.session.gameAudioMuted = muted;
+                                            Chiaki.window.showToast(muted ? qsTr("Game audio muted") : qsTr("Game audio unmuted"));
                                         }
+                                        KeyNavigation.left: micVolumeSlider
+                                        KeyNavigation.right: volumeSlider
+                                        Keys.onReturnPressed: toggled()
+                                        Keys.onEscapePressed: menuRoot.closeRequested()
+                                    }
 
-                                        Slider {
-                                            id: volumeSlider
-                                            Layout.preferredWidth: 110
-                                            implicitHeight: 24
-                                            orientation: Qt.Horizontal
-                                            from: 0
-                                            to: 128
-                                            stepSize: 1
-                                            value: Chiaki.settings.audioVolume
-                                            onMoved: Chiaki.settings.audioVolume = value
-                                            KeyNavigation.left: gameMuteButton
-                                            KeyNavigation.right: spectatorButton
-                                            Keys.onEscapePressed: menuRoot.closeRequested()
-                                        }
+                                    Slider {
+                                        id: volumeSlider
+                                        Layout.preferredWidth: 110
+                                        implicitHeight: 24
+                                        orientation: Qt.Horizontal
+                                        from: 0
+                                        to: 128
+                                        stepSize: 1
+                                        value: Chiaki.settings.audioVolume
+                                        onMoved: Chiaki.settings.audioVolume = value
+                                        KeyNavigation.left: gameMuteButton
+                                        KeyNavigation.right: spectatorButton
+                                        Keys.onEscapePressed: menuRoot.closeRequested()
+                                    }
 
-                                        Label {
-                                            id: audioVolumeLabel
-                                            Layout.preferredWidth: 86
-                                            horizontalAlignment: Text.AlignRight
-                                            color: (Chiaki.session && Chiaki.session.gameAudioMuted) ? "#ef9a9a" : "white"
-                                            font.pixelSize: 12
-                                            font.bold: true
-                                            text: qsTr("Audio: %1%").arg(menuRoot.audioPercent(Chiaki.settings.audioVolume))
-                                        }
+                                    Label {
+                                        id: audioVolumeLabel
+                                        Layout.preferredWidth: 86
+                                        horizontalAlignment: Text.AlignRight
+                                        color: (Chiaki.session && Chiaki.session.gameAudioMuted) ? "#ef9a9a" : "white"
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                        text: qsTr("Audio: %1%").arg(menuRoot.audioPercent(Chiaki.settings.audioVolume))
                                     }
                                 }
+                            }
 
-                                ToolButton {
-                                    id: spectatorButton
-                                    text: qsTr("Spectator")
-                                    padding: 8
-                                    font.pixelSize: 13
-                                    checkable: true
-                                    enabled: Chiaki.session && Chiaki.session.connected
-                                    checked: Chiaki.session && Chiaki.session.spectatorMode
-                                    onToggled: {
-                                        if (!Chiaki.session)
-                                            return;
-                                        Chiaki.session.spectatorMode = checked;
-                                        Chiaki.window.showToast(checked
-                                            ? qsTr("Spectator mode: controller input paused")
-                                            : qsTr("Spectator mode off"));
-                                    }
-                                    KeyNavigation.left: volumeSlider
-                                    KeyNavigation.right: compactStatsButton
-                                    Keys.onReturnPressed: toggled()
-                                    Keys.onEscapePressed: menuRoot.closeRequested()
+                            ToolButton {
+                                id: spectatorButton
+                                text: qsTr("Spectator")
+                                padding: 8
+                                font.pixelSize: 13
+                                checkable: true
+                                enabled: Chiaki.session && Chiaki.session.connected
+                                checked: Chiaki.session && Chiaki.session.spectatorMode
+                                onToggled: {
+                                    if (!Chiaki.session)
+                                        return;
+                                    Chiaki.session.spectatorMode = checked;
+                                    Chiaki.window.showToast(checked
+                                        ? qsTr("Spectator mode: controller input paused")
+                                        : qsTr("Spectator mode off"));
                                 }
+                                KeyNavigation.left: volumeSlider
+                                KeyNavigation.right: compactStatsButton
+                                Keys.onReturnPressed: toggled()
+                                Keys.onEscapePressed: menuRoot.closeRequested()
+                            }
 
-                                ToolButton {
-                                    id: compactStatsButton
-                                    text: qsTr("Corner Stats")
-                                    padding: 8
-                                    font.pixelSize: 13
-                                    checkable: true
-                                    checked: Chiaki.settings.compactStatsEnabled
-                                    onToggled: {
-                                        Chiaki.settings.compactStatsEnabled = checked;
-                                        Chiaki.window.showToast(checked ? qsTr("Corner stats on") : qsTr("Corner stats off"));
-                                    }
-                                    KeyNavigation.left: spectatorButton
-                                    KeyNavigation.right: closeButton
-                                    Keys.onReturnPressed: toggled()
-                                    Keys.onEscapePressed: menuRoot.closeRequested()
+                            ToolButton {
+                                id: compactStatsButton
+                                text: qsTr("Corner Stats")
+                                padding: 8
+                                font.pixelSize: 13
+                                checkable: true
+                                checked: Chiaki.settings.compactStatsEnabled
+                                onToggled: {
+                                    Chiaki.settings.compactStatsEnabled = checked;
+                                    Chiaki.window.showToast(checked ? qsTr("Corner stats on") : qsTr("Corner stats off"));
                                 }
+                                KeyNavigation.left: spectatorButton
+                                KeyNavigation.right: closeButton
+                                Keys.onReturnPressed: toggled()
+                                Keys.onEscapePressed: menuRoot.closeRequested()
                             }
                         }
                     }

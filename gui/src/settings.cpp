@@ -216,6 +216,23 @@ static void MigrateVideoProfile(QSettings *settings)
 	}
 }
 
+static void MigrateHeavySpatialPreset(QSettings *settings)
+{
+	if(!settings)
+		return;
+	const QString migration_key = QStringLiteral("settings/heavy_spatial_preset_reset");
+	if(settings->value(migration_key, false).toBool())
+		return;
+	const QString preset = settings->value("settings/placebo_preset").toString();
+	if(preset == QLatin1String("high_quality_spatial") ||
+	   preset == QLatin1String("high_quality_advanced_spatial"))
+	{
+		CHIAKI_LOGI(NULL, "Resetting removed heavy spatial render preset to Default");
+		settings->setValue("settings/placebo_preset", "default");
+	}
+	settings->setValue(migration_key, true);
+}
+
 static void MigrateControllerMappings(QSettings *settings)
 {
 	QList<QMap<QString, QString>> mappings;
@@ -418,6 +435,7 @@ Settings::Settings(const QString &conf, QObject *parent) : QObject(parent),
 	settings.setFallbacksEnabled(false);
 	MigrateSettings(&settings);
 	MigrateVideoProfile(&settings);
+	MigrateHeavySpatialPreset(&settings);
 	MigrateControllerMappings(&settings);
 	InitializeSplitCropPresets(&settings);
 	manual_hosts_id_next = 0;
@@ -512,6 +530,7 @@ void Settings::ImportSettings(QString filepath)
 		{
 			settings.setValue( *i, settings_backup.value( *i ) );
 		}
+		MigrateHeavySpatialPreset(&settings);
 		MigrateLegacyFrameMixerSetting(&settings, &placebo_settings, nullptr, true);
 		SetCurrentProfile(std::move(profile));
 	}
@@ -528,6 +547,7 @@ void Settings::ImportSettings(QString filepath)
 		{
 			profile_settings.setValue( *i, settings_backup.value( *i ) );
 		}
+		MigrateHeavySpatialPreset(&profile_settings);
 		MigrateLegacyFrameMixerSetting(&profile_settings, &placebo_settings, nullptr, true);
 		SetCurrentProfile(std::move(profile));
 	}
@@ -834,7 +854,7 @@ static const QMap<PlaceboPreset, QString> placebo_preset_values = {
 	{ PlaceboPreset::Custom, "custom" }
 };
 
-static const PlaceboPreset placebo_preset_default = PlaceboPreset::HighQuality;
+static const PlaceboPreset placebo_preset_default = PlaceboPreset::Default;
 
 PlaceboPreset Settings::GetPlaceboPreset() const
 {
@@ -1000,16 +1020,6 @@ void Settings::SetRcasSharpness(float sharpness)
 {
 	const float v = std::clamp(sharpness, 0.0f, 1.0f);
 	settings.setValue("settings/rcasSharpness", QString::number(v, 'f', 2));
-}
-
-bool Settings::GetForceSupersample2x() const
-{
-	return settings.value("settings/forceSupersample2x", false).toBool();
-}
-
-void Settings::SetForceSupersample2x(bool enabled)
-{
-	settings.setValue("settings/forceSupersample2x", enabled);
 }
 
 float Settings::GetPacketLossReportedMax() const

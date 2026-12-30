@@ -233,20 +233,6 @@ void QmlSettings::setRcasSharpness(float sharpness)
     emit placeboChanged();
 }
 
-bool QmlSettings::forceSupersample2x() const
-{
-    return settings->GetForceSupersample2x();
-}
-
-void QmlSettings::setForceSupersample2x(bool enabled)
-{
-    if (enabled == settings->GetForceSupersample2x())
-        return;
-    settings->SetForceSupersample2x(enabled);
-    emit forceSupersample2xChanged();
-    emit placeboChanged();
-}
-
 float QmlSettings::hapticOverride() const
 {
     return settings->GetHapticOverride();
