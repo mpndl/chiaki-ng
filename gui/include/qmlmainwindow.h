@@ -314,6 +314,8 @@ private:
     void destroySwapchain();
     void resizeSwapchain();
     void updateSwapchain();
+    void destroySupersample2xTarget();
+    bool ensureSupersample2xTarget(int width, int height);
     void drainRenderThread();
     void sync();
     void beginFrame();
@@ -657,8 +659,14 @@ private:
     const struct pl_hook *fsr_force2x_hook = nullptr;
     const struct pl_hook *fsrcnnx_hook_8 = nullptr;
     const struct pl_hook *fsrcnnx_hook_16 = nullptr;
+    const struct pl_hook *fsrcnnx_force2x_hook_8 = nullptr;
+    const struct pl_hook *fsrcnnx_force2x_hook_16 = nullptr;
     const struct pl_hook *rcas_hook = nullptr;
     pl_var_data *rcas_sharpness_param = nullptr;
+    pl_tex supersample2x_tex = {};
+    int supersample2x_width = 0;
+    int supersample2x_height = 0;
+    QString last_render_path_log;
 
     struct {
         PFN_vkGetDeviceProcAddr vkGetDeviceProcAddr;

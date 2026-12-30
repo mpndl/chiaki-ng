@@ -2626,6 +2626,115 @@ static const struct pl_hook *select_spatial_hook(QmlMainWindow::VideoPreset pres
     }
 }
 
+static const struct pl_hook *select_forced_supersample_hook(QmlMainWindow::VideoPreset preset,
+                                                             PlaceboUpscaler upscaler,
+                                                             const struct pl_hook *fsr_hook,
+                                                             const struct pl_hook *hook8,
+                                                             const struct pl_hook *hook16)
+{
+    switch (preset) {
+    case QmlMainWindow::VideoPreset::HighQualitySpatial:
+        return hook8;
+    case QmlMainWindow::VideoPreset::HighQualityAdvancedSpatial:
+        return hook16;
+    case QmlMainWindow::VideoPreset::Custom:
+        switch (upscaler) {
+        case PlaceboUpscaler::FSR:
+            return fsr_hook;
+        case PlaceboUpscaler::FSRCNNX8:
+            return hook8;
+        case PlaceboUpscaler::FSRCNNX16:
+            return hook16;
+        default:
+            return nullptr;
+        }
+    default:
+        return nullptr;
+    }
+}
+
+static pl_fmt find_supersample2x_format(pl_gpu gpu)
+{
+    if (!gpu)
+        return nullptr;
+
+    struct FormatConfig {
+        enum pl_fmt_type type;
+        int depth;
+        enum pl_fmt_caps extra_caps;
+    };
+    const FormatConfig configs[] = {
+        { PL_FMT_FLOAT, 16, PL_FMT_CAP_LINEAR },
+        { PL_FMT_FLOAT, 16, static_cast<enum pl_fmt_caps>(0) },
+        { PL_FMT_UNORM, 16, PL_FMT_CAP_LINEAR },
+        { PL_FMT_UNORM, 8, PL_FMT_CAP_LINEAR },
+        { PL_FMT_UNORM, 8, static_cast<enum pl_fmt_caps>(0) },
+    };
+    const enum pl_fmt_caps required_caps = static_cast<enum pl_fmt_caps>(
+        PL_FMT_CAP_RENDERABLE | PL_FMT_CAP_SAMPLEABLE | PL_FMT_CAP_BLITTABLE);
+    for (const FormatConfig &config : configs) {
+        const enum pl_fmt_caps caps = static_cast<enum pl_fmt_caps>(required_caps | config.extra_caps);
+        pl_fmt fmt = pl_find_fmt(gpu, config.type, 4, config.depth, 0, caps);
+        if (fmt)
+            return fmt;
+    }
+    return nullptr;
+}
+
+static QString video_preset_log_name(QmlMainWindow::VideoPreset preset)
+{
+    switch (preset) {
+    case QmlMainWindow::VideoPreset::Fast:
+        return QStringLiteral("Fast");
+    case QmlMainWindow::VideoPreset::Default:
+        return QStringLiteral("Default");
+    case QmlMainWindow::VideoPreset::HighQuality:
+        return QStringLiteral("High Quality");
+    case QmlMainWindow::VideoPreset::HighQualitySpatial:
+        return QStringLiteral("HQ + Spatial");
+    case QmlMainWindow::VideoPreset::HighQualityAdvancedSpatial:
+        return QStringLiteral("HQ + Adv Spatial");
+    case QmlMainWindow::VideoPreset::Custom:
+        return QStringLiteral("Custom");
+    }
+    return QStringLiteral("Unknown");
+}
+
+static QString placebo_upscaler_log_name(PlaceboUpscaler upscaler)
+{
+    switch (upscaler) {
+    case PlaceboUpscaler::None:
+        return QStringLiteral("None");
+    case PlaceboUpscaler::Nearest:
+        return QStringLiteral("Nearest");
+    case PlaceboUpscaler::Bilinear:
+        return QStringLiteral("Bilinear");
+    case PlaceboUpscaler::Oversample:
+        return QStringLiteral("Oversample");
+    case PlaceboUpscaler::Bicubic:
+        return QStringLiteral("Bicubic");
+    case PlaceboUpscaler::Gaussian:
+        return QStringLiteral("Gaussian");
+    case PlaceboUpscaler::CatmullRom:
+        return QStringLiteral("CatmullRom");
+    case PlaceboUpscaler::Lanczos:
+        return QStringLiteral("Lanczos");
+    case PlaceboUpscaler::EwaLanczos:
+        return QStringLiteral("EwaLanczos");
+    case PlaceboUpscaler::EwaLanczosSharp:
+        return QStringLiteral("EwaLanczosSharp");
+    case PlaceboUpscaler::EwaLanczos4Sharpest:
+        return QStringLiteral("EwaLanczos4Sharpest");
+    case PlaceboUpscaler::FSR:
+        return QStringLiteral("FSR");
+    case PlaceboUpscaler::FSRCNNX8:
+        return QStringLiteral("FSRCNNX 8-0-4-1");
+    case PlaceboUpscaler::FSRCNNX16:
+        return QStringLiteral("FSRCNNX 16-0-4-1");
+    }
+    return QStringLiteral("Unknown");
+}
+
 static void clearQuickOpenGLTarget(QOpenGLFramebufferObject *fbo)
 {
     if (!fbo)
@@ -2775,6 +2884,10 @@ QmlMainWindow::~QmlMainWindow()
 
     if (pl_gpu gpu = placeboGpu()) {
         pl_unmap_avframe(gpu, &direct_frame);
+        if (supersample2x_tex)
+            pl_tex_destroy(gpu, &supersample2x_tex);
+        supersample2x_width = 0;
+        supersample2x_height = 0;
         if (quick_tex)
             pl_tex_destroy(gpu, &quick_tex);
         for (auto &tex : placebo_tex)
@@ -2843,6 +2956,8 @@ QmlMainWindow::~QmlMainWindow()
     pl_mpv_user_shader_destroy(&fsr_force2x_hook);
     pl_mpv_user_shader_destroy(&fsrcnnx_hook_8);
     pl_mpv_user_shader_destroy(&fsrcnnx_hook_16);
+    pl_mpv_user_shader_destroy(&fsrcnnx_force2x_hook_8);
+    pl_mpv_user_shader_destroy(&fsrcnnx_force2x_hook_16);
     pl_mpv_user_shader_destroy(&rcas_hook);
     rcas_sharpness_param = nullptr;
     if (render_backend == RenderBackend::Vulkan) {
@@ -3065,6 +3180,7 @@ void QmlMainWindow::restoreMainWindowGeometry()
 
 void QmlMainWindow::cleanupParkedRenderState()
 {
+    destroySupersample2xTarget();
     {
         QMutexLocker locker(&pending_frame_mutex);
         clearPendingFrameStateLocked();
@@ -4175,9 +4291,69 @@ QmlMainWindow::VideoPreset QmlMainWindow::videoPreset() const
 
 void QmlMainWindow::setVideoPreset(VideoPreset preset)
 {
+    const bool changed = video_preset != preset;
     video_preset = preset;
+    if (changed)
+        renderer_cache_flush_pending.storeRelaxed(1);
     schedule_frame_mixer_active.storeRelaxed(configuredFrameMixerEnabledForScheduling() ? 1 : 0);
     emit videoPresetChanged();
+}
+
+void QmlMainWindow::destroySupersample2xTarget()
+{
+    if (!supersample2x_tex)
+        return;
+
+    if (placebo_renderer)
+        pl_renderer_flush_cache(placebo_renderer);
+    if (pl_gpu gpu = placeboGpu()) {
+        pl_tex_destroy(gpu, &supersample2x_tex);
+    } else {
+        supersample2x_tex = nullptr;
+    }
+    supersample2x_width = 0;
+    supersample2x_height = 0;
+}
+
+bool QmlMainWindow::ensureSupersample2xTarget(int width, int height)
+{
+    if (width <= 0 || height <= 0)
+        return false;
+    if (supersample2x_tex && supersample2x_width == width && supersample2x_height == height)
+        return true;
+    if (supersample2x_tex)
+        destroySupersample2xTarget();
+
+    pl_gpu gpu = placeboGpu();
+    pl_fmt fmt = find_supersample2x_format(gpu);
+    if (!fmt) {
+        qCWarning(chiakiGui) << "No supported format for forced 2x supersample target" << width << "x" << height;
+        return false;
+    }
+
+    struct pl_tex_params tex_params = {
+        .w = width,
+        .h = height,
+        .format = fmt,
+        .sampleable = true,
+        .renderable = true,
+        .blit_dst = true,
+    };
+    pl_tex tex = pl_tex_create(gpu, &tex_params);
+    if (!tex) {
+        qCWarning(chiakiGui) << "Failed to create forced 2x supersample target" << width << "x" << height
+                             << "format" << fmt->name;
+        return false;
+    }
+
+    supersample2x_tex = tex;
+    supersample2x_width = width;
+    supersample2x_height = height;
+    if (placebo_renderer)
+        pl_renderer_flush_cache(placebo_renderer);
+    qCDebug(chiakiGui) << "Created forced 2x supersample target" << width << "x" << height
+                       << "format" << fmt->name;
+    return true;
 }
 
 void QmlMainWindow::setSettings(Settings *new_settings)
@@ -4835,6 +5011,13 @@ void QmlMainWindow::setStreamMaxFPS(unsigned int max_fps)
 
 void QmlMainWindow::resetPlaceboQueue()
 {
+    if (quick_render && render_thread && QThread::currentThread() != render_thread) {
+        QMetaObject::invokeMethod(quick_render, [this]() {
+            destroySupersample2xTarget();
+        }, Qt::QueuedConnection);
+    } else {
+        destroySupersample2xTarget();
+    }
     if (bypass_frame_queue) {
         placebo_reset_preserve_timeline.storeRelease(0);
         return;
@@ -6642,8 +6825,16 @@ renderer_backend_ready:
         // Only drain at session end (teardown): prevents frame_mix use-after-free.
         // At session start draining would visibly freeze the connecting UI, so the
         // queue reset below waits only for a render that is drawing queued frames.
-        if (!s)
+        if (!s) {
             drainRenderThread();
+            if (quick_render && quick_render->thread() != QThread::currentThread()) {
+                QMetaObject::invokeMethod(quick_render, [this]() {
+                    destroySupersample2xTarget();
+                }, Qt::BlockingQueuedConnection);
+            } else {
+                destroySupersample2xTarget();
+            }
+        }
         if (s && (session_ended_while_parked || !ended_while_parked_message.isEmpty())) {
             session_ended_while_parked = false;
             pending_ended_while_parked_notice = false;
@@ -6804,6 +6995,8 @@ renderer_backend_ready:
     this->fsr_force2x_hook = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/FSR_2X.glsl"));
     this->fsrcnnx_hook_8 = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/FSRCNNX_x2_8-0-4-1.glsl"));
     this->fsrcnnx_hook_16 = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/FSRCNNX_x2_16-0-4-1.glsl"));
+    this->fsrcnnx_force2x_hook_8 = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/FSRCNNX_x2_8_2X.glsl"));
+    this->fsrcnnx_force2x_hook_16 = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/FSRCNNX_x2_16_2X.glsl"));
     this->rcas_hook = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/RCAS.glsl"));
     this->rcas_sharpness_param = find_mpv_hook_float_param(this->rcas_hook, "sharpness");
     if (this->rcas_hook && !this->rcas_sharpness_param)
@@ -7565,6 +7758,7 @@ void QmlMainWindow::createSwapchain()
 
 void QmlMainWindow::destroySwapchain()
 {
+    destroySupersample2xTarget();
     // macOS can send an expose event while the window is still being set up, before the
     // render thread is chosen; with no swapchain yet there is nothing to do on any thread
     if (!placebo_swapchain)
@@ -7618,6 +7812,7 @@ void QmlMainWindow::resizeSwapchain()
     if (window_size == swapchain_size && swapchain_ready)
         return;
 
+    destroySupersample2xTarget();
     // Present work may still be touching the live swapchain, so wait before
     // resizing or recreating it.
     if (deferred_swap_thread && deferred_swap_thread->hasPendingWork())
@@ -8199,6 +8394,21 @@ void QmlMainWindow::render()
 
     if (renderer_cache_flush_pending.fetchAndStoreRelaxed(0) && placebo_renderer)
         pl_renderer_flush_cache(placebo_renderer);
+
+    bool force_supersample2x = false;
+    float rcas_sharpness = 0.0f;
+    {
+        QMutexLocker locker(&placebo_state_mutex);
+        if (settings) {
+            force_supersample2x = settings->GetForceSupersample2x();
+            rcas_sharpness = settings->GetRcasSharpness();
+        }
+    }
+    if (rcas_sharpness_param)
+        rcas_sharpness_param->f = rcas_sharpness;
+    const bool rcas_active = rcas_hook && rcas_sharpness_param && rcas_sharpness > 0.001f;
+    if (!force_supersample2x && supersample2x_tex)
+        destroySupersample2xTarget();
 
     const struct pl_render_params *render_params = &pl_render_default_params;
     const PlaceboUpscaler configured_upscaler = settings->GetPlaceboUpscaler();
@@ -9139,35 +9349,32 @@ void QmlMainWindow::render()
     if (sw_frame.color_repr.alpha == PL_ALPHA_NONE)
         params.background_transparency = 0.0;
 
-    bool force_supersample2x = false;
-    float rcas_sharpness = 0.0f;
-    {
-        QMutexLocker locker(&placebo_state_mutex);
-        if (settings) {
-            force_supersample2x = settings->GetForceSupersample2x();
-            rcas_sharpness = settings->GetRcasSharpness();
-        }
+    float src_width = 0.0f;
+    float src_height = 0.0f;
+    float dst_width = 0.0f;
+    float dst_height = 0.0f;
+    if (hint_frame) {
+        src_width = fabsf(pl_rect_w(hint_frame->crop));
+        src_height = fabsf(pl_rect_h(hint_frame->crop));
+        dst_width = fabsf(pl_rect_w(target_frame.crop));
+        dst_height = fabsf(pl_rect_h(target_frame.crop));
     }
-    if (rcas_sharpness_param)
-        rcas_sharpness_param->f = rcas_sharpness;
-    const bool rcas_active = rcas_hook && rcas_sharpness_param && rcas_sharpness > 0.001f;
+    const bool valid_source_size = hint_frame && src_width > 0.0f && src_height > 0.0f;
 
     const struct pl_hook *spatial_hook = nullptr;
-    if (hint_frame) {
-        const float src_width = fabsf(pl_rect_w(hint_frame->crop));
-        const float src_height = fabsf(pl_rect_h(hint_frame->crop));
-        const float dst_width = fabsf(pl_rect_w(target_frame.crop));
-        const float dst_height = fabsf(pl_rect_h(target_frame.crop));
-        if (src_width > 0.0f && src_height > 0.0f) {
-            if (force_supersample2x) {
-                spatial_hook = fsr_force2x_hook;
-            } else {
-                const float upscale_factor = qMin(dst_width / src_width, dst_height / src_height);
-                spatial_hook = select_spatial_hook(video_preset, configured_upscaler, upscale_factor,
-                                                   fsr_hook, fsrcnnx_hook_8, fsrcnnx_hook_16);
-            }
+    if (valid_source_size) {
+        if (force_supersample2x) {
+            spatial_hook = select_forced_supersample_hook(video_preset, configured_upscaler,
+                                                          fsr_force2x_hook,
+                                                          fsrcnnx_force2x_hook_8,
+                                                          fsrcnnx_force2x_hook_16);
+        } else {
+            const float upscale_factor = qMin(dst_width / src_width, dst_height / src_height);
+            spatial_hook = select_spatial_hook(video_preset, configured_upscaler, upscale_factor,
+                                               fsr_hook, fsrcnnx_hook_8, fsrcnnx_hook_16);
         }
     }
+    bool use_two_pass_supersample = force_supersample2x && valid_source_size && !spatial_hook;
     const struct pl_hook *active_hooks[2] = {};
     int active_hook_count = 0;
     if (spatial_hook)
@@ -9184,6 +9391,10 @@ void QmlMainWindow::render()
     if (spatial_hook) {
         if (spatial_hook == fsr_force2x_hook) {
             qCDebug(chiakiGui) << "Activating forced 2x supersample (FSR)";
+        } else if (spatial_hook == fsrcnnx_force2x_hook_8) {
+            qCDebug(chiakiGui) << "Activating forced 2x supersample (FSRCNNX x2 8-0-4-1)";
+        } else if (spatial_hook == fsrcnnx_force2x_hook_16) {
+            qCDebug(chiakiGui) << "Activating forced 2x supersample (FSRCNNX x2 16-0-4-1)";
         } else {
             switch (video_preset) {
             case VideoPreset::HighQualitySpatial:
@@ -9235,6 +9446,93 @@ void QmlMainWindow::render()
         }
     }
 
+    int supersample_target_w = 0;
+    int supersample_target_h = 0;
+    if (use_two_pass_supersample) {
+        const int source_w = qMax(1, qRound(src_width));
+        const int source_h = qMax(1, qRound(src_height));
+        supersample_target_w = source_w * 2;
+        supersample_target_h = source_h * 2;
+        if (!ensureSupersample2xTarget(supersample_target_w, supersample_target_h)) {
+            qCWarning(chiakiGui) << "Falling back to single-pass render for forced 2x supersample";
+            use_two_pass_supersample = false;
+        }
+    } else if (supersample2x_tex) {
+        destroySupersample2xTarget();
+    }
+
+    QString active_hook_desc = QStringLiteral("none");
+    if (spatial_hook) {
+        if (spatial_hook == fsr_force2x_hook) {
+            active_hook_desc = QStringLiteral("FSR_2X");
+        } else if (spatial_hook == fsrcnnx_force2x_hook_8) {
+            active_hook_desc = QStringLiteral("FSRCNNX_x2_8_2X");
+        } else if (spatial_hook == fsrcnnx_force2x_hook_16) {
+            active_hook_desc = QStringLiteral("FSRCNNX_x2_16_2X");
+        } else if (spatial_hook == fsr_hook) {
+            active_hook_desc = QStringLiteral("FSR");
+        } else if (spatial_hook == fsrcnnx_hook_8) {
+            active_hook_desc = QStringLiteral("FSRCNNX_x2_8-0-4-1");
+        } else if (spatial_hook == fsrcnnx_hook_16) {
+            active_hook_desc = QStringLiteral("FSRCNNX_x2_16-0-4-1");
+        } else {
+            active_hook_desc = QStringLiteral("custom");
+        }
+    } else if (use_two_pass_supersample) {
+        active_hook_desc = QStringLiteral("none (two-pass filter)");
+    }
+
+    QString upscaler_desc;
+    switch (video_preset) {
+    case VideoPreset::HighQualitySpatial:
+        upscaler_desc = QStringLiteral("FSRCNNX 8-0-4-1");
+        break;
+    case VideoPreset::HighQualityAdvancedSpatial:
+        upscaler_desc = QStringLiteral("FSRCNNX 16-0-4-1");
+        break;
+    case VideoPreset::Custom:
+        upscaler_desc = placebo_upscaler_log_name(configured_upscaler);
+        break;
+    default:
+        upscaler_desc = params.upscaler && params.upscaler->name
+            ? QString::fromLatin1(params.upscaler->name)
+            : QStringLiteral("builtin");
+        break;
+    }
+    const QString downscaler_desc = params.downscaler && params.downscaler->name
+        ? QString::fromLatin1(params.downscaler->name)
+        : QStringLiteral("builtin");
+
+    QString supersample_target_desc = QStringLiteral("off");
+    if (force_supersample2x) {
+        if (use_two_pass_supersample) {
+            supersample_target_desc = QStringLiteral("%1x%2").arg(supersample_target_w).arg(supersample_target_h);
+        } else if (spatial_hook && hint_frame && hint_frame->num_planes > 0) {
+            int full_w = 0;
+            int full_h = 0;
+            pl_frame_size(hint_frame, &full_w, &full_h);
+            supersample_target_desc = full_w > 0 && full_h > 0
+                ? QStringLiteral("%1x%2").arg(full_w * 2).arg(full_h * 2)
+                : QStringLiteral("n/a");
+        } else if (supersample_target_w > 0) {
+            supersample_target_desc = QStringLiteral("%1x%2 (unavailable)")
+                .arg(supersample_target_w).arg(supersample_target_h);
+        } else {
+            supersample_target_desc = QStringLiteral("n/a");
+        }
+    }
+    const QString render_path_log = QStringLiteral(
+        "Preset=%1 | Upscaler=%2 | Downscaler=%3 | Active Hook=%4 | Supersample 2x target=%5")
+        .arg(video_preset_log_name(video_preset),
+             upscaler_desc,
+             downscaler_desc,
+             active_hook_desc,
+             supersample_target_desc);
+    if (render_path_log != last_render_path_log) {
+        last_render_path_log = render_path_log;
+        qCInfo(chiakiGui).noquote() << render_path_log;
+    }
+
     const qint64 render_setup_ready_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     if (render_setup_ready_us >= render_setup_config_after_us) {
         const auto render_schedule_state = snapshotRenderScheduleState();
@@ -9261,11 +9559,75 @@ void QmlMainWindow::render()
         logRenderSetupStats(render_call_begin_us, render_call_begin_us - render_setup_begin_us);
     const struct pl_frame *render_image_frame = render_frame_mix.num_frames > 0
         ? render_frame_mix.frames[0] : &direct_render_frame;
-    if (!(bypass_frame_queue
-        ? pl_render_image(placebo_renderer, render_image_frame, &target_frame, &params)
-        : pl_render_image_mix(placebo_renderer, &render_frame_mix, &target_frame, &params)))
-    {
-        qCWarning(chiakiGui) << "Failed to render Placebo frame!";
+    bool rendered = false;
+    QString failed_render_stage;
+    if (use_two_pass_supersample) {
+        struct pl_color_repr intermediate_repr = pl_color_repr_rgb;
+        intermediate_repr.alpha = PL_ALPHA_NONE;
+
+        struct pl_frame intermediate_frame = {};
+        intermediate_frame.num_planes = 1;
+        intermediate_frame.planes[0].texture = supersample2x_tex;
+        intermediate_frame.planes[0].components = 3;
+        intermediate_frame.planes[0].component_mapping[0] = PL_CHANNEL_R;
+        intermediate_frame.planes[0].component_mapping[1] = PL_CHANNEL_G;
+        intermediate_frame.planes[0].component_mapping[2] = PL_CHANNEL_B;
+        intermediate_frame.planes[0].component_mapping[3] = PL_CHANNEL_NONE;
+        intermediate_frame.crop = {0.0f, 0.0f,
+                                   static_cast<float>(supersample2x_width),
+                                   static_cast<float>(supersample2x_height)};
+        intermediate_frame.repr = intermediate_repr;
+        intermediate_frame.color = target_frame.color;
+
+        struct pl_render_params pass1_params = params;
+        pass1_params.dither_params = nullptr;
+        pass1_params.error_diffusion = nullptr;
+        pass1_params.force_dither = false;
+        pass1_params.blend_params = nullptr;
+        pass1_params.distort_params = nullptr;
+        pass1_params.corner_rounding = 0.0f;
+        pass1_params.transparency = 0.0f;
+        pass1_params.background_transparency = 0.0f;
+
+        bool pass1_rendered = bypass_frame_queue
+            ? pl_render_image(placebo_renderer, render_image_frame, &intermediate_frame, &pass1_params)
+            : pl_render_image_mix(placebo_renderer, &render_frame_mix, &intermediate_frame, &pass1_params);
+        if (!pass1_rendered) {
+            failed_render_stage = QStringLiteral("forced 2x pass 1");
+        } else {
+            struct pl_frame intermediate_source = intermediate_frame;
+            intermediate_source.overlays = nullptr;
+            intermediate_source.num_overlays = 0;
+
+            struct pl_render_params pass2_params = params;
+            pass2_params.frame_mixer = nullptr;
+            pass2_params.hooks = nullptr;
+            pass2_params.num_hooks = 0;
+            pass2_params.color_adjustment = &pl_color_adjustment_neutral;
+            pass2_params.deband_params = nullptr;
+            pass2_params.peak_detect_params = nullptr;
+            pass2_params.cone_params = nullptr;
+            pass2_params.lut = nullptr;
+            pass2_params.lut_type = PL_LUT_UNKNOWN;
+            pass2_params.sigmoid_params = nullptr;
+            pass2_params.deinterlace_params = nullptr;
+            pass2_params.preserve_mixing_cache = false;
+            pass2_params.skip_caching_single_frame = false;
+
+            rendered = pl_render_image(placebo_renderer, &intermediate_source, &target_frame, &pass2_params);
+            if (!rendered)
+                failed_render_stage = QStringLiteral("forced 2x pass 2");
+        }
+    } else {
+        rendered = bypass_frame_queue
+            ? pl_render_image(placebo_renderer, render_image_frame, &target_frame, &params)
+            : pl_render_image_mix(placebo_renderer, &render_frame_mix, &target_frame, &params);
+        if (!rendered)
+            failed_render_stage = QStringLiteral("single-pass");
+    }
+    if (!rendered) {
+        qCWarning(chiakiGui).noquote()
+            << QStringLiteral("Failed to render Placebo frame (%1)!").arg(failed_render_stage);
         close_started_frame(false);
         finalize_render();
         schedulePostSwapchainRecreateRefresh();

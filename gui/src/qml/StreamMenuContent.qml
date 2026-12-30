@@ -349,6 +349,25 @@ FocusScope {
                                 checkable: false
                                 onClicked: menuRoot.splitRegionRequested()
                                 KeyNavigation.left: Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.Custom ? placeboSettingsButton : forceSupersample2xButton
+                                KeyNavigation.right: dangerZoneButton
+                                Keys.onReturnPressed: clicked()
+                                Keys.onEscapePressed: menuRoot.closeRequested()
+                            }
+
+                            ToolButton {
+                                id: dangerZoneButton
+                                text: qsTr("Advanced / Danger Zone: Terminate...")
+                                padding: 8
+                                font.pixelSize: 13
+                                flat: true
+                                opacity: 0.65
+                                enabled: Chiaki.session !== null && Chiaki.session.connected && Chiaki.window.hasLiveActiveSession()
+                                onClicked: {
+                                    menuRoot.closeRequested();
+                                    Chiaki.window.openDangerZoneDialog();
+                                }
+                                KeyNavigation.left: splitRegionButton
+                                KeyNavigation.right: closeButton
                                 Keys.onReturnPressed: clicked()
                                 Keys.onEscapePressed: menuRoot.closeRequested()
                             }
@@ -442,7 +461,7 @@ FocusScope {
                         color: "#33ffffff"
                     }
 
-                    // Row 2: Session, Audio, Mode toggles and right-aligned Danger Zone.
+                    // Row 2: Session, Audio, and Mode toggles (wraps when narrow).
                     RowLayout {
                         id: sessionRow
                         Layout.fillWidth: true
@@ -474,6 +493,7 @@ FocusScope {
                                         } else
                                             menuRoot.mainViewRequested();
                                     }
+                                    KeyNavigation.left: dangerZoneButton
                                     KeyNavigation.right: muteButton
                                     Keys.onReturnPressed: clicked()
                                     Keys.onEscapePressed: menuRoot.closeRequested()
@@ -633,36 +653,11 @@ FocusScope {
                                         Chiaki.window.showToast(checked ? qsTr("Corner stats on") : qsTr("Corner stats off"));
                                     }
                                     KeyNavigation.left: spectatorButton
-                                    KeyNavigation.right: dangerZoneButton
+                                    KeyNavigation.right: closeButton
                                     Keys.onReturnPressed: toggled()
                                     Keys.onEscapePressed: menuRoot.closeRequested()
                                 }
                             }
-                        }
-
-                        Rectangle {
-                            Layout.preferredWidth: 1
-                            Layout.preferredHeight: 30
-                            Layout.alignment: Qt.AlignVCenter
-                            color: "#55ffffff"
-                        }
-
-                        ToolButton {
-                            id: dangerZoneButton
-                            Layout.alignment: Qt.AlignVCenter
-                            text: qsTr("Advanced / Danger Zone: Terminate...")
-                            padding: 8
-                            font.pixelSize: 13
-                            flat: true
-                            opacity: 0.65
-                            enabled: Chiaki.session !== null && Chiaki.session.connected && Chiaki.window.hasLiveActiveSession()
-                            onClicked: {
-                                menuRoot.closeRequested();
-                                Chiaki.window.openDangerZoneDialog();
-                            }
-                            KeyNavigation.left: compactStatsButton
-                            Keys.onReturnPressed: clicked()
-                            Keys.onEscapePressed: menuRoot.closeRequested()
                         }
                     }
                 }
