@@ -1183,6 +1183,28 @@ void QmlSettings::setMouseToStickShowDebug(bool show)
     emit mouseToStickShowDebugChanged();
 }
 
+int QmlSettings::mouseToStickForwardAction() const
+{
+    return static_cast<int>(settings->GetMouseToStickForwardAction());
+}
+
+void QmlSettings::setMouseToStickForwardAction(int action)
+{
+    settings->SetMouseToStickForwardAction(static_cast<MouseSideButtonAction>(action));
+    emit mouseToStickForwardActionChanged();
+}
+
+int QmlSettings::mouseToStickBackAction() const
+{
+    return static_cast<int>(settings->GetMouseToStickBackAction());
+}
+
+void QmlSettings::setMouseToStickBackAction(int action)
+{
+    settings->SetMouseToStickBackAction(static_cast<MouseSideButtonAction>(action));
+    emit mouseToStickBackActionChanged();
+}
+
 bool QmlSettings::keyboardEnabled() const
 {
     return settings->GetKeyboardEnabled();
@@ -2483,6 +2505,8 @@ void QmlSettings::refreshAllKeys()
     emit mouseToStickCurveChanged();
     emit mouseToStickInvertYChanged();
     emit mouseToStickShowDebugChanged();
+    emit mouseToStickForwardActionChanged();
+    emit mouseToStickBackActionChanged();
     emit keyboardEnabledChanged();
     emit dpadTouchEnabledChanged();
     emit iDROnFECFailureEnabledChanged();

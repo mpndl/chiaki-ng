@@ -3155,6 +3155,48 @@ DialogView {
                             Layout.alignment: Qt.AlignHCenter
                             Label {
                                 Layout.alignment: Qt.AlignRight
+                                text: qsTr("Forward Side Button:")
+                            }
+
+                            C.ComboBox {
+                                id: mouseToStickForwardAction
+                                Layout.preferredWidth: 400
+                                model: [qsTr("None"), qsTr("R3 (Melee)"), qsTr("Circle (Slide/Crouch)"), qsTr("R1 (Lethal)"), qsTr("L1 (Tactical)"), qsTr("Square (Reload/Use)"), qsTr("Triangle (Swap)"), qsTr("Cross (Jump)"), qsTr("L3 (Sprint)")]
+                                currentIndex: Chiaki.settings.mouseToStickForwardAction
+                                onActivated: (index) => Chiaki.settings.mouseToStickForwardAction = index
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("(R3)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("Back Side Button:")
+                            }
+
+                            C.ComboBox {
+                                id: mouseToStickBackAction
+                                Layout.preferredWidth: 400
+                                model: [qsTr("None"), qsTr("R3 (Melee)"), qsTr("Circle (Slide/Crouch)"), qsTr("R1 (Lethal)"), qsTr("L1 (Tactical)"), qsTr("Square (Reload/Use)"), qsTr("Triangle (Swap)"), qsTr("Cross (Jump)"), qsTr("L3 (Sprint)")]
+                                currentIndex: Chiaki.settings.mouseToStickBackAction
+                                onActivated: (index) => Chiaki.settings.mouseToStickBackAction = index
+                            }
+
+                            Label {
+                                Layout.alignment: Qt.AlignRight
+                                text: qsTr("(Circle)")
+                            }
+                        }
+                        RowLayout {
+                            spacing: 10
+                            Layout.alignment: Qt.AlignHCenter
+                            Label {
+                                Layout.alignment: Qt.AlignRight
                                 text: qsTr("Black Ops 3 Preset:")
                             }
 
@@ -3412,7 +3454,7 @@ DialogView {
                                 Layout.fillWidth: true
                                 Layout.preferredWidth: 900
                                 horizontalAlignment: Text.AlignHCenter
-                                text: qsTr("BO3 keybinds while captured: WASD = left stick (normalized diagonals), LMB = R2, RMB = L2, Space = Cross, Shift = L3, C/Ctrl = Circle, R/F/E = Square, 1/2/Wheel = Triangle, G = R1, Q = L1, V/MMB = R3, Tab = Touchpad, Alt = Options. Esc releases capture.")
+                                text: qsTr("BO3 keybinds while captured: WASD = left stick (normalized diagonals), LMB = R2, RMB = L2, Side Forward/Back = configured actions, Space = Cross, Shift = L3, C/Ctrl = Circle, R/F/E = Square, 1/2/Wheel = Triangle, G = R1, Q = L1, V/MMB = R3, Tab = Touchpad, Alt = Options. Esc releases capture.")
                                 font.pixelSize: 13
                                 opacity: 0.75
                                 wrapMode: Text.WordWrap

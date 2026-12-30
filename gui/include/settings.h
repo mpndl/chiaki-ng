@@ -54,6 +54,20 @@ enum class SuspendAction
 	Sleep,
 };
 
+enum class MouseSideButtonAction
+{
+	None = 0,
+	R3,
+	Circle,
+	R1,
+	L1,
+	Square,
+	Triangle,
+	Cross,
+	L3,
+	Count
+};
+
 enum class Decoder
 {
 	Ffmpeg,
@@ -517,6 +531,10 @@ class Settings : public QObject
 		void SetMouseToStickInvertY(bool invert);
 		bool GetMouseToStickShowDebug() const;
 		void SetMouseToStickShowDebug(bool show);
+		MouseSideButtonAction GetMouseToStickForwardAction() const;
+		void SetMouseToStickForwardAction(MouseSideButtonAction action);
+		MouseSideButtonAction GetMouseToStickBackAction() const;
+		void SetMouseToStickBackAction(MouseSideButtonAction action);
 
 		bool GetDpadTouchEnabled() const;
 		void SetDpadTouchEnabled(bool enabled);

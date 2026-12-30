@@ -107,6 +107,8 @@ class QmlSettings : public QObject
     Q_PROPERTY(float mouseToStickCurve READ mouseToStickCurve WRITE setMouseToStickCurve NOTIFY mouseToStickCurveChanged)
     Q_PROPERTY(bool mouseToStickInvertY READ mouseToStickInvertY WRITE setMouseToStickInvertY NOTIFY mouseToStickInvertYChanged)
     Q_PROPERTY(bool mouseToStickShowDebug READ mouseToStickShowDebug WRITE setMouseToStickShowDebug NOTIFY mouseToStickShowDebugChanged)
+    Q_PROPERTY(int mouseToStickForwardAction READ mouseToStickForwardAction WRITE setMouseToStickForwardAction NOTIFY mouseToStickForwardActionChanged)
+    Q_PROPERTY(int mouseToStickBackAction READ mouseToStickBackAction WRITE setMouseToStickBackAction NOTIFY mouseToStickBackActionChanged)
     Q_PROPERTY(bool keyboardEnabled READ keyboardEnabled WRITE setKeyboardEnabled NOTIFY keyboardEnabledChanged)
     Q_PROPERTY(bool dpadTouchEnabled READ dpadTouchEnabled WRITE setDpadTouchEnabled NOTIFY dpadTouchEnabledChanged)
     Q_PROPERTY(bool iDROnFECFailureEnabled READ iDROnFECFailureEnabled WRITE setIDROnFECFailureEnabled NOTIFY iDROnFECFailureEnabledChanged)
@@ -294,6 +296,10 @@ public:
     void setMouseToStickInvertY(bool invert);
     bool mouseToStickShowDebug() const;
     void setMouseToStickShowDebug(bool show);
+    int mouseToStickForwardAction() const;
+    void setMouseToStickForwardAction(int action);
+    int mouseToStickBackAction() const;
+    void setMouseToStickBackAction(int action);
 
     bool buttonsByPosition() const;
     void setButtonsByPosition(bool buttonsByPosition);
@@ -813,6 +819,8 @@ signals:
     void mouseToStickCurveChanged();
     void mouseToStickInvertYChanged();
     void mouseToStickShowDebugChanged();
+    void mouseToStickForwardActionChanged();
+    void mouseToStickBackActionChanged();
     void keyboardEnabledChanged();
     void dpadTouchEnabledChanged();
     void dpadTouchIncrementChanged();

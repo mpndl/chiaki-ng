@@ -1397,6 +1397,43 @@ void Settings::SetMouseToStickShowDebug(bool show)
 	settings.setValue("settings/mouse_to_stick_show_debug", show);
 }
 
+static bool isValidMouseSideButtonAction(MouseSideButtonAction action)
+{
+	const int value = static_cast<int>(action);
+	return value >= static_cast<int>(MouseSideButtonAction::None) &&
+	       value < static_cast<int>(MouseSideButtonAction::Count);
+}
+
+MouseSideButtonAction Settings::GetMouseToStickForwardAction() const
+{
+	const MouseSideButtonAction default_action = MouseSideButtonAction::R3;
+	const auto action = static_cast<MouseSideButtonAction>(
+		settings.value("settings/mouse_to_stick_forward_action", static_cast<int>(default_action)).toInt());
+	return isValidMouseSideButtonAction(action) ? action : default_action;
+}
+
+void Settings::SetMouseToStickForwardAction(MouseSideButtonAction action)
+{
+	if(!isValidMouseSideButtonAction(action))
+		action = MouseSideButtonAction::R3;
+	settings.setValue("settings/mouse_to_stick_forward_action", static_cast<int>(action));
+}
+
+MouseSideButtonAction Settings::GetMouseToStickBackAction() const
+{
+	const MouseSideButtonAction default_action = MouseSideButtonAction::Circle;
+	const auto action = static_cast<MouseSideButtonAction>(
+		settings.value("settings/mouse_to_stick_back_action", static_cast<int>(default_action)).toInt());
+	return isValidMouseSideButtonAction(action) ? action : default_action;
+}
+
+void Settings::SetMouseToStickBackAction(MouseSideButtonAction action)
+{
+	if(!isValidMouseSideButtonAction(action))
+		action = MouseSideButtonAction::Circle;
+	settings.setValue("settings/mouse_to_stick_back_action", static_cast<int>(action));
+}
+
 bool Settings::GetDpadTouchEnabled() const
 {
 	return settings.value("settings/dpad_touch_enabled", true).toBool();

@@ -9308,6 +9308,33 @@ static bool bo3KeyIsMapped(int key)
     }
 }
 
+static uint32_t mouseSideButtonMask(MouseSideButtonAction action)
+{
+    switch (action) {
+    case MouseSideButtonAction::None:
+        return 0;
+    case MouseSideButtonAction::R3:
+        return CHIAKI_CONTROLLER_BUTTON_R3;
+    case MouseSideButtonAction::Circle:
+        return CHIAKI_CONTROLLER_BUTTON_MOON;
+    case MouseSideButtonAction::R1:
+        return CHIAKI_CONTROLLER_BUTTON_R1;
+    case MouseSideButtonAction::L1:
+        return CHIAKI_CONTROLLER_BUTTON_L1;
+    case MouseSideButtonAction::Square:
+        return CHIAKI_CONTROLLER_BUTTON_BOX;
+    case MouseSideButtonAction::Triangle:
+        return CHIAKI_CONTROLLER_BUTTON_PYRAMID;
+    case MouseSideButtonAction::Cross:
+        return CHIAKI_CONTROLLER_BUTTON_CROSS;
+    case MouseSideButtonAction::L3:
+        return CHIAKI_CONTROLLER_BUTTON_L3;
+    case MouseSideButtonAction::Count:
+        break;
+    }
+    return 0;
+}
+
 void QmlMainWindow::resetMouseToStickState()
 {
     if (mouse_stick_tick_timer)
@@ -9328,6 +9355,8 @@ void QmlMainWindow::resetMouseToStickState()
     mouse_stick_buttons = 0;
     bo3_held_keys.clear();
     bo3_middle_mouse_held = false;
+    bo3_forward_mouse_held = false;
+    bo3_back_mouse_held = false;
     mouse_stick_wheel_triangle = false;
     mouse_stick_debug_dx = 0.0;
     mouse_stick_debug_dy = 0.0;
@@ -9448,6 +9477,18 @@ void QmlMainWindow::rebuildBO3State()
         buttons |= CHIAKI_CONTROLLER_BUTTON_TOUCHPAD;
     if (bo3_held_keys.contains(Qt::Key_Alt))
         buttons |= CHIAKI_CONTROLLER_BUTTON_OPTIONS;
+    if (bo3_forward_mouse_held) {
+        const MouseSideButtonAction action = settings
+            ? settings->GetMouseToStickForwardAction()
+            : MouseSideButtonAction::R3;
+        buttons |= mouseSideButtonMask(action);
+    }
+    if (bo3_back_mouse_held) {
+        const MouseSideButtonAction action = settings
+            ? settings->GetMouseToStickBackAction()
+            : MouseSideButtonAction::Circle;
+        buttons |= mouseSideButtonMask(action);
+    }
     mouse_stick_buttons = buttons;
 
     const int x = (bo3_held_keys.contains(Qt::Key_D) ? 1 : 0) -
@@ -9650,6 +9691,12 @@ bool QmlMainWindow::handleMouseToStickEvent(QMouseEvent *mouse_event)
             mouse_stick_l2 = pressed ? 0xff : 0;
         } else if (mouse_event->button() == Qt::MiddleButton) {
             bo3_middle_mouse_held = pressed;
+            rebuildBO3State();
+        } else if (mouse_event->button() == Qt::ForwardButton) {
+            bo3_forward_mouse_held = pressed;
+            rebuildBO3State();
+        } else if (mouse_event->button() == Qt::BackButton) {
+            bo3_back_mouse_held = pressed;
             rebuildBO3State();
         } else {
             return true;

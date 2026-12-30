@@ -483,6 +483,8 @@ private:
     uint32_t mouse_stick_buttons = 0;
     QSet<int> bo3_held_keys;
     bool bo3_middle_mouse_held = false;
+    bool bo3_forward_mouse_held = false;
+    bool bo3_back_mouse_held = false;
     bool mouse_stick_wheel_triangle = false;
     QTimer *mouse_stick_tick_timer = nullptr;
     QTimer *mouse_stick_wheel_triangle_timer = nullptr;
