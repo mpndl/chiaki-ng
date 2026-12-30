@@ -987,6 +987,29 @@ void Settings::ResetColorAdjustments()
 	SetColorContrast(1.0f);
 	SetColorGamma(1.0f);
 	SetColorSaturation(1.0f);
+	SetRcasSharpness(0.0f);
+}
+
+float Settings::GetRcasSharpness() const
+{
+	const float v = settings.value("settings/rcasSharpness", 0.0f).toFloat();
+	return std::clamp(v, 0.0f, 1.0f);
+}
+
+void Settings::SetRcasSharpness(float sharpness)
+{
+	const float v = std::clamp(sharpness, 0.0f, 1.0f);
+	settings.setValue("settings/rcasSharpness", QString::number(v, 'f', 2));
+}
+
+bool Settings::GetForceSupersample2x() const
+{
+	return settings.value("settings/forceSupersample2x", false).toBool();
+}
+
+void Settings::SetForceSupersample2x(bool enabled)
+{
+	settings.setValue("settings/forceSupersample2x", enabled);
 }
 
 float Settings::GetPacketLossReportedMax() const

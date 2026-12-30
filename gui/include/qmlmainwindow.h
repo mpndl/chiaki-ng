@@ -654,8 +654,11 @@ private:
     pl_options renderparams_opts = {};
     bool renderparams_changed = false;
     const struct pl_hook *fsr_hook = nullptr;
+    const struct pl_hook *fsr_force2x_hook = nullptr;
     const struct pl_hook *fsrcnnx_hook_8 = nullptr;
     const struct pl_hook *fsrcnnx_hook_16 = nullptr;
+    const struct pl_hook *rcas_hook = nullptr;
+    pl_var_data *rcas_sharpness_param = nullptr;
 
     struct {
         PFN_vkGetDeviceProcAddr vkGetDeviceProcAddr;

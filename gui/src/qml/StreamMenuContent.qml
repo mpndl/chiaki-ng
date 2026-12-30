@@ -302,8 +302,27 @@ FocusScope {
                                 icon.source: "qrc:/icons/settings-20px.svg"
                                 onClicked: menuRoot.displaySettingsRequested()
                                 KeyNavigation.left: customButton
-                                KeyNavigation.right: Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.Custom ? placeboSettingsButton : splitRegionButton
+                                KeyNavigation.right: forceSupersample2xButton
                                 Keys.onReturnPressed: clicked()
+                                Keys.onEscapePressed: menuRoot.closeRequested()
+                            }
+
+                            ToolButton {
+                                id: forceSupersample2xButton
+                                text: qsTr("2x Supersample")
+                                padding: 8
+                                font.pixelSize: 13
+                                checkable: true
+                                checked: Chiaki.settings.forceSupersample2x
+                                onToggled: {
+                                    Chiaki.settings.forceSupersample2x = checked;
+                                    Chiaki.window.showToast(checked
+                                        ? qsTr("Force 2x Supersample ON (GPU heavy)")
+                                        : qsTr("Force 2x Supersample OFF"));
+                                }
+                                KeyNavigation.left: displaySettingsButton
+                                KeyNavigation.right: Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.Custom ? placeboSettingsButton : splitRegionButton
+                                Keys.onReturnPressed: toggled()
                                 Keys.onEscapePressed: menuRoot.closeRequested()
                             }
 
@@ -316,7 +335,7 @@ FocusScope {
                                 checkable: false
                                 visible: Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.Custom
                                 onClicked: menuRoot.placeboSettingsRequested()
-                                KeyNavigation.left: displaySettingsButton
+                                KeyNavigation.left: forceSupersample2xButton
                                 KeyNavigation.right: splitRegionButton
                                 Keys.onReturnPressed: clicked()
                                 Keys.onEscapePressed: menuRoot.closeRequested()
@@ -329,7 +348,7 @@ FocusScope {
                                 font.pixelSize: 13
                                 checkable: false
                                 onClicked: menuRoot.splitRegionRequested()
-                                KeyNavigation.left: Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.Custom ? placeboSettingsButton : displaySettingsButton
+                                KeyNavigation.left: Chiaki.window.videoPreset == ChiakiWindow.VideoPreset.Custom ? placeboSettingsButton : forceSupersample2xButton
                                 Keys.onReturnPressed: clicked()
                                 Keys.onEscapePressed: menuRoot.closeRequested()
                             }

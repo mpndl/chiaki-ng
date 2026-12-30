@@ -2514,6 +2514,18 @@ static const struct pl_hook *load_mpv_hook(pl_gpu gpu, const QString &path)
     return hook;
 }
 
+static pl_var_data *find_mpv_hook_float_param(const struct pl_hook *hook, const char *name)
+{
+    if (!hook || !name)
+        return nullptr;
+    for (int i = 0; i < hook->num_parameters; i++) {
+        const struct pl_hook_par *par = &hook->parameters[i];
+        if (par->type == PL_VAR_FLOAT && par->name && strcmp(par->name, name) == 0)
+            return par->data;
+    }
+    return nullptr;
+}
+
 static QRectF clamp_split_crop_rect(const QRectF &rect)
 {
     const qreal min_size = 0.05;
@@ -2822,12 +2834,17 @@ QmlMainWindow::~QmlMainWindow()
     }
     pl_cache_destroy(&placebo_cache);
     pl_queue_destroy(&placebo_queue);
+    if (placebo_renderer)
+        pl_renderer_flush_cache(placebo_renderer);
     pl_renderer_destroy(&placebo_renderer);
     // User shader hooks hold a reference to the GPU (their descriptors destroy
     // buffers/textures via p->gpu), so they must be released before the GPU is.
     pl_mpv_user_shader_destroy(&fsr_hook);
+    pl_mpv_user_shader_destroy(&fsr_force2x_hook);
     pl_mpv_user_shader_destroy(&fsrcnnx_hook_8);
     pl_mpv_user_shader_destroy(&fsrcnnx_hook_16);
+    pl_mpv_user_shader_destroy(&rcas_hook);
+    rcas_sharpness_param = nullptr;
     if (render_backend == RenderBackend::Vulkan) {
         pl_vulkan_destroy(&placebo_vulkan);
         pl_vk_inst_destroy(&placebo_vk_inst);
@@ -6784,8 +6801,13 @@ renderer_backend_ready:
     pl_options_reset(this->renderparams_opts, &pl_render_high_quality_params);
     this->renderparams_changed = true;
     this->fsr_hook = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/FSR.glsl"));
+    this->fsr_force2x_hook = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/FSR_2X.glsl"));
     this->fsrcnnx_hook_8 = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/FSRCNNX_x2_8-0-4-1.glsl"));
     this->fsrcnnx_hook_16 = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/FSRCNNX_x2_16-0-4-1.glsl"));
+    this->rcas_hook = load_mpv_hook(placeboGpu(), QStringLiteral(":/shaders/RCAS.glsl"));
+    this->rcas_sharpness_param = find_mpv_hook_float_param(this->rcas_hook, "sharpness");
+    if (this->rcas_hook && !this->rcas_sharpness_param)
+        qCWarning(chiakiGui) << "RCAS shader is missing float parameter 'sharpness'";
 
 
     switch (settings->GetPlaceboPreset()) {
@@ -7356,6 +7378,7 @@ void QmlMainWindow::drainDeferredSwaps()
 void QmlMainWindow::updatePlacebo()
 {
     renderparams_changed = true;
+    renderer_cache_flush_pending.storeRelaxed(1);
     schedule_frame_mixer_active.storeRelaxed(configuredFrameMixerEnabledForScheduling() ? 1 : 0);
 }
 
@@ -9116,55 +9139,88 @@ void QmlMainWindow::render()
     if (sw_frame.color_repr.alpha == PL_ALPHA_NONE)
         params.background_transparency = 0.0;
 
-    const struct pl_hook *fsrcnnx_hook = nullptr;
+    bool force_supersample2x = false;
+    float rcas_sharpness = 0.0f;
+    {
+        QMutexLocker locker(&placebo_state_mutex);
+        if (settings) {
+            force_supersample2x = settings->GetForceSupersample2x();
+            rcas_sharpness = settings->GetRcasSharpness();
+        }
+    }
+    if (rcas_sharpness_param)
+        rcas_sharpness_param->f = rcas_sharpness;
+    const bool rcas_active = rcas_hook && rcas_sharpness_param && rcas_sharpness > 0.001f;
+
+    const struct pl_hook *spatial_hook = nullptr;
     if (hint_frame) {
         const float src_width = fabsf(pl_rect_w(hint_frame->crop));
         const float src_height = fabsf(pl_rect_h(hint_frame->crop));
         const float dst_width = fabsf(pl_rect_w(target_frame.crop));
         const float dst_height = fabsf(pl_rect_h(target_frame.crop));
         if (src_width > 0.0f && src_height > 0.0f) {
-            const float upscale_factor = qMin(dst_width / src_width, dst_height / src_height);
-            fsrcnnx_hook = select_spatial_hook(video_preset, configured_upscaler, upscale_factor,
-                                               fsr_hook, fsrcnnx_hook_8, fsrcnnx_hook_16);
-        }
-    }
-    const struct pl_hook *active_hooks[] = {fsrcnnx_hook};
-    if (fsrcnnx_hook) {
-        params.hooks = active_hooks;
-        params.num_hooks = 1;
-        switch (video_preset) {
-        case VideoPreset::HighQualitySpatial:
-            if (fsrcnnx_hook == fsr_hook)
-                qCDebug(chiakiGui) << "Activating spatial upscaler: FSR (small upscale fallback)";
-            else
-                qCDebug(chiakiGui) << "Activating spatial upscaler: FSRCNNX x2 8-0-4-1";
-            break;
-        case VideoPreset::HighQualityAdvancedSpatial:
-            if (fsrcnnx_hook == fsr_hook)
-                qCDebug(chiakiGui) << "Activating spatial upscaler: FSR (small upscale fallback)";
-            else
-                qCDebug(chiakiGui) << "Activating spatial upscaler: FSRCNNX x2 16-0-4-1";
-            break;
-        case VideoPreset::Custom:
-            if (fsrcnnx_hook == fsr_hook) {
-                qCDebug(chiakiGui) << "Activating custom upscaler: FSR";
+            if (force_supersample2x) {
+                spatial_hook = fsr_force2x_hook;
             } else {
-                switch (configured_upscaler) {
-                case PlaceboUpscaler::FSRCNNX8:
-                qCDebug(chiakiGui) << "Activating custom upscaler: FSRCNNX x2 8-0-4-1";
-                break;
-                case PlaceboUpscaler::FSRCNNX16:
-                qCDebug(chiakiGui) << "Activating custom upscaler: FSRCNNX x2 16-0-4-1";
-                break;
-                default:
-                    break;
-                }
+                const float upscale_factor = qMin(dst_width / src_width, dst_height / src_height);
+                spatial_hook = select_spatial_hook(video_preset, configured_upscaler, upscale_factor,
+                                                   fsr_hook, fsrcnnx_hook_8, fsrcnnx_hook_16);
             }
-            break;
-        default:
-            break;
         }
     }
+    const struct pl_hook *active_hooks[2] = {};
+    int active_hook_count = 0;
+    if (spatial_hook)
+        active_hooks[active_hook_count++] = spatial_hook;
+    if (rcas_active)
+        active_hooks[active_hook_count++] = rcas_hook;
+    if (active_hook_count > 0) {
+        params.hooks = active_hooks;
+        params.num_hooks = active_hook_count;
+    } else {
+        params.hooks = nullptr;
+        params.num_hooks = 0;
+    }
+    if (spatial_hook) {
+        if (spatial_hook == fsr_force2x_hook) {
+            qCDebug(chiakiGui) << "Activating forced 2x supersample (FSR)";
+        } else {
+            switch (video_preset) {
+            case VideoPreset::HighQualitySpatial:
+                if (spatial_hook == fsr_hook)
+                    qCDebug(chiakiGui) << "Activating spatial upscaler: FSR (small upscale fallback)";
+                else
+                    qCDebug(chiakiGui) << "Activating spatial upscaler: FSRCNNX x2 8-0-4-1";
+                break;
+            case VideoPreset::HighQualityAdvancedSpatial:
+                if (spatial_hook == fsr_hook)
+                    qCDebug(chiakiGui) << "Activating spatial upscaler: FSR (small upscale fallback)";
+                else
+                    qCDebug(chiakiGui) << "Activating spatial upscaler: FSRCNNX x2 16-0-4-1";
+                break;
+            case VideoPreset::Custom:
+                if (spatial_hook == fsr_hook) {
+                    qCDebug(chiakiGui) << "Activating custom upscaler: FSR";
+                } else {
+                    switch (configured_upscaler) {
+                    case PlaceboUpscaler::FSRCNNX8:
+                        qCDebug(chiakiGui) << "Activating custom upscaler: FSRCNNX x2 8-0-4-1";
+                        break;
+                    case PlaceboUpscaler::FSRCNNX16:
+                        qCDebug(chiakiGui) << "Activating custom upscaler: FSRCNNX x2 16-0-4-1";
+                        break;
+                    default:
+                        break;
+                    }
+                }
+                break;
+            default:
+                break;
+            }
+        }
+    }
+    if (rcas_active)
+        qCDebug(chiakiGui) << "Activating RCAS sharpening:" << rcas_sharpness;
 
     for (int i = 0; i < render_frame_mix.num_frames; i++) {
         const struct pl_frame *mix_frame = render_frame_mix.frames[i];

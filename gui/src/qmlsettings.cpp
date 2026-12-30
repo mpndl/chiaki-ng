@@ -217,6 +217,34 @@ void QmlSettings::resetColorAdjustments()
     emit colorContrastChanged();
     emit colorGammaChanged();
     emit colorSaturationChanged();
+    emit rcasSharpnessChanged();
+    emit placeboChanged();
+}
+
+float QmlSettings::rcasSharpness() const
+{
+    return settings->GetRcasSharpness();
+}
+
+void QmlSettings::setRcasSharpness(float sharpness)
+{
+    settings->SetRcasSharpness(sharpness);
+    emit rcasSharpnessChanged();
+    emit placeboChanged();
+}
+
+bool QmlSettings::forceSupersample2x() const
+{
+    return settings->GetForceSupersample2x();
+}
+
+void QmlSettings::setForceSupersample2x(bool enabled)
+{
+    if (enabled == settings->GetForceSupersample2x())
+        return;
+    settings->SetForceSupersample2x(enabled);
+    emit forceSupersample2xChanged();
+    emit placeboChanged();
 }
 
 float QmlSettings::hapticOverride() const

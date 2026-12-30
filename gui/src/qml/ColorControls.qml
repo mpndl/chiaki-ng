@@ -129,6 +129,30 @@ Rectangle {
             Layout.preferredWidth: 30
         }
 
+        Label {
+            text: qsTr("Sharpen")
+            color: "white"
+            opacity: 0.85
+            font.pixelSize: 11
+        }
+        Slider {
+            id: sharpnessSlider
+            Layout.preferredWidth: 78
+            implicitHeight: 24
+            from: 0.0
+            to: 1.0
+            stepSize: 0.05
+            value: Chiaki.settings.rcasSharpness
+            onMoved: Chiaki.settings.rcasSharpness = value
+            Keys.onEscapePressed: root.escapePressed()
+        }
+        Label {
+            text: root.formatValue(sharpnessSlider.value)
+            color: Material.accent
+            font.pixelSize: 11
+            Layout.preferredWidth: 30
+        }
+
         Button {
             text: qsTr("Reset")
             flat: true
@@ -140,7 +164,7 @@ Rectangle {
             font.pixelSize: 11
             onClicked: {
                 Chiaki.settings.resetColorAdjustments();
-                Chiaki.window.showToast(qsTr("Color adjustments reset"));
+                Chiaki.window.showToast(qsTr("Color and sharpening reset"));
             }
             Keys.onEscapePressed: root.escapePressed()
         }
